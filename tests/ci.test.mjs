@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { URL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -8,11 +9,11 @@ test("CI runs the workspace and security gates on pull requests", async () => {
     "utf8",
   );
 
-  assert.match(workflow, /  pull_request:\n/);
-  assert.match(workflow, /  push:\n    branches:\n      - main\n/);
-  assert.match(workflow, /  contents: read\n/);
-  assert.match(workflow, /  cancel-in-progress: true\n/);
-  assert.match(workflow, /          cache: pnpm\n/);
+  assert.match(workflow, / {2}pull_request:\n/);
+  assert.match(workflow, / {2}push:\n {4}branches:\n {6}- main\n/);
+  assert.match(workflow, / {2}contents: read\n/);
+  assert.match(workflow, / {2}cancel-in-progress: true\n/);
+  assert.match(workflow, / {10}cache: pnpm\n/);
   for (const command of [
     "install --frozen-lockfile",
     "lint",
