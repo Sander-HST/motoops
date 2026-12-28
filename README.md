@@ -1,8 +1,8 @@
-# MotoOps
+# TorqueTend
 
 **The intelligent workshop for motorcycle owners.**
 
-MotoOps helps individual riders manage multiple motorcycles, maintenance schedules, repairs, modifications, parts, preferred suppliers, workshop sessions, and eventually expedition readiness. AI is an optional interaction layer, not a dependency for core operations.
+TorqueTend helps individual riders manage multiple motorcycles, maintenance schedules, repairs, modifications, parts, preferred suppliers, workshop sessions, and eventually expedition readiness. AI is an optional interaction layer, not a dependency for core operations.
 
 ## Product scope
 
@@ -34,6 +34,12 @@ corepack pnpm build
 
 Run `corepack pnpm format` to format files. `apps/web`, `apps/api`, and `packages/contracts` are empty TypeScript workspace skeletons; they do not yet run servers or implement authentication, data access, or business features. `infrastructure` is reserved for future infrastructure code.
 
+For an existing clone, update the remote URL:
+
+```sh
+git remote set-url origin https://github.com/Sander-HST/torque-tend.git
+```
+
 For the optional local PostgreSQL service, copy `.env.example` to `.env`, set a local-only `POSTGRES_PASSWORD`, and run:
 
 ```sh
@@ -42,6 +48,12 @@ docker compose down
 ```
 
 PostgreSQL is bound to localhost and its data persists in the `postgres_data` Docker volume. `docker compose down -v` also deletes that data. Changing the password in `.env` does not update an already initialized database volume. Do not commit `.env` or use production credentials locally.
+
+### Existing local database after the rename
+
+The previous default database and user were both `motoops`. To retain an existing database, keep its original `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` and use the original Compose project name and volume configuration. Compose normally derives the project name from the directory, so renaming the directory can otherwise select a different volume. Stop the old service first, then use `docker compose -p <original-project-name> up -d` (and the same `-p` value for subsequent commands). Inspect `docker volume ls` if needed to identify the original project and its `postgres_data` volume. The new defaults do not rename a database or user in an initialized volume.
+
+To initialize a fresh database instead, use the new `.env.example` values and a local-only password, choose an unused Compose project name, verify that its `postgres_data` volume does not already exist with `docker volume ls`, then run `docker compose -p <unused-project-name> up -d`. Stop any other service using port 5432 first. Keep using that project name for subsequent Compose commands. Neither option deletes or migrates an existing volume.
 
 ## Continuous integration
 
