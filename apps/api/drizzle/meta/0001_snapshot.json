@@ -1,0 +1,713 @@
+{
+  "id": "add20007-45d4-4aa9-834f-8c196911ac8b",
+  "prevId": "d8106d9b-a789-40b1-a59b-fbd44a98dba1",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.maintenance_events": {
+      "name": "maintenance_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "motorcycle_id": {
+          "name": "motorcycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "performed_at": {
+          "name": "performed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kilometers": {
+          "name": "kilometers",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "maintenance_events_owner_id_users_id_fk": {
+          "name": "maintenance_events_owner_id_users_id_fk",
+          "tableFrom": "maintenance_events",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "maintenance_events_owner_id_motorcycle_id_motorcycles_owner_id_id_fk": {
+          "name": "maintenance_events_owner_id_motorcycle_id_motorcycles_owner_id_id_fk",
+          "tableFrom": "maintenance_events",
+          "tableTo": "motorcycles",
+          "columnsFrom": ["owner_id", "motorcycle_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "maintenance_events_owner_id_template_id_maintenance_templates_owner_id_id_fk": {
+          "name": "maintenance_events_owner_id_template_id_maintenance_templates_owner_id_id_fk",
+          "tableFrom": "maintenance_events",
+          "tableTo": "maintenance_templates",
+          "columnsFrom": ["owner_id", "template_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "events_description_nonempty": {
+          "name": "events_description_nonempty",
+          "value": "length(trim(\"maintenance_events\".\"description\")) > 0"
+        },
+        "events_kilometers_nonnegative": {
+          "name": "events_kilometers_nonnegative",
+          "value": "\"maintenance_events\".\"kilometers\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.maintenance_templates": {
+      "name": "maintenance_templates",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "interval_km": {
+          "name": "interval_km",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "interval_months": {
+          "name": "interval_months",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "maintenance_templates_owner_id_users_id_fk": {
+          "name": "maintenance_templates_owner_id_users_id_fk",
+          "tableFrom": "maintenance_templates",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "maintenance_templates_owner_id_id_unique": {
+          "name": "maintenance_templates_owner_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["owner_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "templates_name_nonempty": {
+          "name": "templates_name_nonempty",
+          "value": "length(trim(\"maintenance_templates\".\"name\")) > 0"
+        },
+        "templates_interval_km_positive": {
+          "name": "templates_interval_km_positive",
+          "value": "\"maintenance_templates\".\"interval_km\" > 0"
+        },
+        "templates_interval_months_positive": {
+          "name": "templates_interval_months_positive",
+          "value": "\"maintenance_templates\".\"interval_months\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.motorcycles": {
+      "name": "motorcycles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vin": {
+          "name": "vin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "motorcycles_owner_id_users_id_fk": {
+          "name": "motorcycles_owner_id_users_id_fk",
+          "tableFrom": "motorcycles",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "motorcycles_owner_id_id_unique": {
+          "name": "motorcycles_owner_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["owner_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "motorcycles_name_nonempty": {
+          "name": "motorcycles_name_nonempty",
+          "value": "length(trim(\"motorcycles\".\"name\")) > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.odometer_readings": {
+      "name": "odometer_readings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "motorcycle_id": {
+          "name": "motorcycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kilometers": {
+          "name": "kilometers",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correction_of_id": {
+          "name": "correction_of_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "correction_reason": {
+          "name": "correction_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "odometer_readings_owner_id_users_id_fk": {
+          "name": "odometer_readings_owner_id_users_id_fk",
+          "tableFrom": "odometer_readings",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "odometer_readings_owner_id_motorcycle_id_motorcycles_owner_id_id_fk": {
+          "name": "odometer_readings_owner_id_motorcycle_id_motorcycles_owner_id_id_fk",
+          "tableFrom": "odometer_readings",
+          "tableTo": "motorcycles",
+          "columnsFrom": ["owner_id", "motorcycle_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "odometer_readings_owner_id_motorcycle_id_correction_of_id_odometer_readings_owner_id_motorcycle_id_id_fk": {
+          "name": "odometer_readings_owner_id_motorcycle_id_correction_of_id_odometer_readings_owner_id_motorcycle_id_id_fk",
+          "tableFrom": "odometer_readings",
+          "tableTo": "odometer_readings",
+          "columnsFrom": ["owner_id", "motorcycle_id", "correction_of_id"],
+          "columnsTo": ["owner_id", "motorcycle_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "odometer_readings_owner_id_motorcycle_id_id_unique": {
+          "name": "odometer_readings_owner_id_motorcycle_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["owner_id", "motorcycle_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "odometer_kilometers_nonnegative": {
+          "name": "odometer_kilometers_nonnegative",
+          "value": "\"odometer_readings\".\"kilometers\" >= 0"
+        },
+        "odometer_correction_reason_consistency": {
+          "name": "odometer_correction_reason_consistency",
+          "value": "(\"odometer_readings\".\"correction_of_id\" is null and \"odometer_readings\".\"correction_reason\" is null) or (\"odometer_readings\".\"correction_of_id\" is not null and length(trim(\"odometer_readings\".\"correction_reason\")) > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.parts": {
+      "name": "parts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "supplier_id": {
+          "name": "supplier_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repair_id": {
+          "name": "repair_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "parts_owner_id_users_id_fk": {
+          "name": "parts_owner_id_users_id_fk",
+          "tableFrom": "parts",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "parts_owner_id_supplier_id_suppliers_owner_id_id_fk": {
+          "name": "parts_owner_id_supplier_id_suppliers_owner_id_id_fk",
+          "tableFrom": "parts",
+          "tableTo": "suppliers",
+          "columnsFrom": ["owner_id", "supplier_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "parts_owner_id_repair_id_repairs_owner_id_id_fk": {
+          "name": "parts_owner_id_repair_id_repairs_owner_id_id_fk",
+          "tableFrom": "parts",
+          "tableTo": "repairs",
+          "columnsFrom": ["owner_id", "repair_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "parts_name_nonempty": {
+          "name": "parts_name_nonempty",
+          "value": "length(trim(\"parts\".\"name\")) > 0"
+        },
+        "parts_quantity_positive": {
+          "name": "parts_quantity_positive",
+          "value": "\"parts\".\"quantity\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.repairs": {
+      "name": "repairs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "motorcycle_id": {
+          "name": "motorcycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "repairs_owner_id_users_id_fk": {
+          "name": "repairs_owner_id_users_id_fk",
+          "tableFrom": "repairs",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "repairs_owner_id_motorcycle_id_motorcycles_owner_id_id_fk": {
+          "name": "repairs_owner_id_motorcycle_id_motorcycles_owner_id_id_fk",
+          "tableFrom": "repairs",
+          "tableTo": "motorcycles",
+          "columnsFrom": ["owner_id", "motorcycle_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "repairs_owner_id_id_unique": {
+          "name": "repairs_owner_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["owner_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "repairs_description_nonempty": {
+          "name": "repairs_description_nonempty",
+          "value": "length(trim(\"repairs\".\"description\")) > 0"
+        },
+        "repairs_status_valid": {
+          "name": "repairs_status_valid",
+          "value": "\"repairs\".\"status\" in ('open', 'completed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.suppliers": {
+      "name": "suppliers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "suppliers_owner_id_users_id_fk": {
+          "name": "suppliers_owner_id_users_id_fk",
+          "tableFrom": "suppliers",
+          "tableTo": "users",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "suppliers_owner_id_id_unique": {
+          "name": "suppliers_owner_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["owner_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "suppliers_name_nonempty": {
+          "name": "suppliers_name_nonempty",
+          "value": "length(trim(\"suppliers\".\"name\")) > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "users_subject_unique": {
+          "name": "users_subject_unique",
+          "nullsNotDistinct": false,
+          "columns": ["subject"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

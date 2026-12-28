@@ -54,6 +54,9 @@ test("public health and fail-closed GraphQL", async () => {
     const schema = printSchema(app.get(GraphQLSchemaHost).schema);
     assert.match(schema, /motorcycle\(id: ID!\): Motorcycle/);
     assert.match(schema, /createMotorcycle\(input: CreateMotorcycleInput!\)/);
+    assert.match(schema, /updateMotorcycle\(id: ID!, input:/);
+    assert.match(schema, /deleteMotorcycle\(id: ID!\): Boolean!/);
+    assert.match(schema, /odometerReadings\(motorcycleId: ID!\)/);
     assert.deepEqual(await (await fetch(`${url}/health`)).json(), {
       status: "ok",
     });
@@ -131,6 +134,26 @@ test(
       });
       assert.equal(created.data.createMotorcycle.name, "Bike");
       const id = created.data.createMotorcycle.id;
+      const disposable = await graphql(url, create, a, {
+        input: { name: "Disposable bike" },
+      });
+      const deleteMotorcycle = `mutation($id: ID!) { deleteMotorcycle(id: $id) }`;
+      assert.equal(
+        (
+          await graphql(url, deleteMotorcycle, b, {
+            id: disposable.data.createMotorcycle.id,
+          })
+        ).data.deleteMotorcycle,
+        false,
+      );
+      assert.equal(
+        (
+          await graphql(url, deleteMotorcycle, a, {
+            id: disposable.data.createMotorcycle.id,
+          })
+        ).data.deleteMotorcycle,
+        true,
+      );
       const query = `query($id: ID!) {
         one: motorcycle(id: $id) { id name }
         two: motorcycle(id: $id) { id name }
@@ -157,6 +180,183 @@ test(
       assert.equal(await service.get({ userId: userId(b) }, id), null);
       await assert.rejects(service.create({ userId: userId(a) }, " "));
       assert.throws(() => service.list({ userId: "invalid" }));
+
+      const update = `mutation($id: ID!, $input: UpdateMotorcycleInput!) {
+        updateMotorcycle(id: $id, input: $input) { id name vin archivedAt }
+      }`;
+      const updated = await graphql(url, update, a, {
+        id,
+        input: { name: "Updated bike", vin: "TEST-VIN" },
+      });
+      assert.equal(updated.data.updateMotorcycle.name, "Updated bike");
+      assert.equal(updated.data.updateMotorcycle.vin, "TEST-VIN");
+      const emptyUpdate = await graphql(url, update, a, { id, input: {} });
+      assert.equal(emptyUpdate.errors[0].extensions.code, "BAD_USER_INPUT");
+      const invalidUpdate = await graphql(url, update, a, {
+        id,
+        input: { name: " " },
+      });
+      assert.equal(invalidUpdate.errors[0].extensions.code, "BAD_USER_INPUT");
+      const forbiddenUpdate = await graphql(url, update, b, {
+        id,
+        input: { name: "Stolen bike" },
+      });
+      assert.equal(forbiddenUpdate.data.updateMotorcycle, null);
+      const archive = `mutation($id: ID!) {
+        archiveMotorcycle(id: $id) { id archivedAt }
+      }`;
+      assert.equal(
+        (await graphql(url, archive, b, { id })).data.archiveMotorcycle,
+        null,
+      );
+      const archived = await graphql(url, archive, a, { id });
+      assert.ok(archived.data.archiveMotorcycle.archivedAt);
+      assert.deepEqual(
+        (await graphql(url, "{ motorcyclesList { id } }", a)).data
+          .motorcyclesList,
+        [],
+      );
+      assert.equal(
+        (
+          await graphql(
+            url,
+            "{ motorcyclesList(includeArchived: true) { id } }",
+            a,
+          )
+        ).data.motorcyclesList.length,
+        1,
+      );
+      const restore = `mutation($id: ID!) {
+        restoreMotorcycle(id: $id) { id archivedAt }
+      }`;
+      assert.equal(
+        (await graphql(url, restore, a, { id })).data.restoreMotorcycle
+          .archivedAt,
+        null,
+      );
+
+      const addReading = `mutation($input: CreateOdometerReadingInput!) {
+        addOdometerReading(input: $input) {
+          id motorcycleId kilometers recordedAt correctionOfId correctionReason
+        }
+      }`;
+      const reading = await graphql(url, addReading, a, {
+        input: {
+          motorcycleId: id,
+          kilometers: 1200,
+          recordedAt: "2025-01-01T00:00:00Z",
+        },
+      });
+      const readingId = reading.data.addOdometerReading.id;
+      assert.equal(reading.data.addOdometerReading.kilometers, 1200);
+      assert.equal(
+        (await graphql(url, deleteMotorcycle, a, { id })).data.deleteMotorcycle,
+        false,
+      );
+      assert.equal(
+        (
+          await graphql(url, addReading, b, {
+            input: {
+              motorcycleId: id,
+              kilometers: 1200,
+              recordedAt: "2025-01-01T00:00:00Z",
+            },
+          })
+        ).data.addOdometerReading,
+        null,
+      );
+      const correctReading = `mutation($input: CorrectOdometerReadingInput!) {
+        correctOdometerReading(input: $input) {
+          id motorcycleId kilometers correctionOfId correctionReason
+        }
+      }`;
+      const correction = await graphql(url, correctReading, a, {
+        input: {
+          readingId,
+          kilometers: 1250,
+          recordedAt: "2025-01-01T00:00:00Z",
+          reason: "Corrected transcription",
+        },
+      });
+      assert.equal(
+        correction.data.correctOdometerReading.correctionOfId,
+        readingId,
+      );
+      assert.equal(
+        correction.data.correctOdometerReading.correctionReason,
+        "Corrected transcription",
+      );
+      const history = await graphql(
+        url,
+        `
+          query ($motorcycleId: ID!) {
+            odometerReadings(motorcycleId: $motorcycleId) {
+              id
+              kilometers
+              correctionOfId
+              correctionReason
+            }
+          }
+        `,
+        a,
+        { motorcycleId: id },
+      );
+      assert.deepEqual(
+        history.data.odometerReadings.map((item) => item.id),
+        [readingId, correction.data.correctOdometerReading.id],
+      );
+      assert.equal(history.data.odometerReadings[0].kilometers, 1200);
+      assert.deepEqual(
+        (
+          await graphql(
+            url,
+            `
+              query ($motorcycleId: ID!) {
+                odometerReadings(motorcycleId: $motorcycleId) {
+                  id
+                }
+              }
+            `,
+            b,
+            { motorcycleId: id },
+          )
+        ).data.odometerReadings,
+        [],
+      );
+      assert.equal(
+        (
+          await graphql(url, correctReading, b, {
+            input: {
+              readingId,
+              kilometers: 2000,
+              recordedAt: "2025-01-01T00:00:00Z",
+              reason: "Not owner",
+            },
+          })
+        ).data.correctOdometerReading,
+        null,
+      );
+      const invalidReading = await graphql(url, addReading, a, {
+        input: {
+          motorcycleId: id,
+          kilometers: -1,
+          recordedAt: "2025-01-01T00:00:00Z",
+        },
+      });
+      assert.equal(invalidReading.errors[0].extensions.code, "BAD_USER_INPUT");
+      await graphql(url, archive, a, { id });
+      assert.equal(
+        (
+          await graphql(url, addReading, a, {
+            input: {
+              motorcycleId: id,
+              kilometers: 1300,
+              recordedAt: "2025-02-01T00:00:00Z",
+            },
+          })
+        ).data.addOdometerReading,
+        null,
+      );
     } finally {
       if (app) await app.close();
       await pool.query("delete from users where subject = any($1)", [
