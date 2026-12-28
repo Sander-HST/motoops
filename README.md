@@ -32,10 +32,23 @@ corepack pnpm test
 corepack pnpm build
 ```
 
-Run `corepack pnpm format` to format files. The API has a database layer but no server or authentication yet.
+Run `corepack pnpm format` to format files.
 Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
 
-The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `apps/api` and `packages/contracts` remain empty TypeScript skeletons, and `infrastructure` is reserved for future infrastructure code.
+The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `packages/contracts` is a TypeScript skeleton, and `infrastructure` is reserved for future infrastructure code.
+
+### Local API
+
+The API listens on `127.0.0.1:3000` (or `PORT`) and requires a migrated local PostgreSQL database for readiness and authenticated queries. From the repository root, set `DATABASE_URL` as in the database section below, then run:
+
+```sh
+corepack pnpm --filter @torque-tend/api build
+NODE_ENV=development AUTH_MODE=mock corepack pnpm --filter @torque-tend/api start
+```
+
+`GET /health` is public liveness; `GET /ready` is public and returns 503 when PostgreSQL is unavailable. `POST /graphql` provides `motorcyclesList`, `motorcycle(id: ID!)`, and `createMotorcycle(input: {name: String!})`. For local use only, send `x-dev-user: rider` (1–64 ASCII letters, digits, underscores or hyphens). The first request provisions a synthetic local user; a different header value represents a different user. **This header is not a credential**: never expose mock mode to untrusted clients or use real data. Mock authentication is enabled only with both settings above, and startup rejects it in any other `NODE_ENV`. Without it, GraphQL operations fail closed; production authentication is not implemented. Do not deploy this API until a real identity provider, verified credentials and deployment-specific network controls are implemented.
+
+GraphQL validation errors use `BAD_USER_INPUT`, missing or invalid authentication uses `UNAUTHENTICATED`, and unexpected errors use `INTERNAL_SERVER_ERROR` without internal details. Health endpoints are explicitly public; other HTTP handlers are denied by default. Generate the current schema to stdout with `corepack pnpm --filter @torque-tend/api schema` after building. Motorcycle lookups use a per-request, principal-bound DataLoader for deduplication; its batch function currently performs scoped individual lookups, not a bulk SQL query. Never share loaders across requests or users.
 
 For an existing clone, update the remote URL:
 
@@ -71,11 +84,11 @@ corepack pnpm test
 
 The seed is optional, synthetic, repeatable, and explicitly requires development mode. After changing Drizzle models, run `corepack pnpm --filter @torque-tend/api db:generate` and review and commit the generated migration and metadata. `db:migrate` applies committed migrations; it does not seed. The database integration test applies migrations to `TEST_DATABASE_URL` and is skipped when that variable is absent. CI supplies a disposable PostgreSQL instance so it runs there.
 
-The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory; revisit the override when upstream updates that dependency.
+The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory, and Apollo Server's `@graphql-tools/utils` to a patched version; revisit these overrides when upstream updates those dependencies.
 
 The models include user-owned motorcycles, odometer readings, maintenance templates and events, repairs, suppliers, and parts, with creation and update timestamps. Owner-qualified foreign keys reject cross-user relationships; deleting a referenced template, supplier, or repair requires removing its references first. User deletion cascades to owned data.
 
-`forPrincipal` in `apps/api/src/db/store.ts` is an internal repository boundary: its caller must supply a **verified** `{ userId }` derived from authentication, never from request input. It validates inputs, assigns ownership itself, and scopes every CRUD query; missing records and other users' records have the same result. B02 must establish the verified identity and user provisioning and call shared services that use this boundary. Do not expose the database connection, unscoped SQL, or principal selection to clients; there is no PostgreSQL row-level security or implemented authentication. Database constraints reinforce relationship integrity, but they do not authorize direct SQL access.
+`forPrincipal` in `apps/api/src/db/store.ts` is an internal repository boundary: its caller must supply a **verified** `{ userId }` derived from authentication, never from request input. It validates inputs, assigns ownership itself, and scopes every CRUD query; missing records and other users' records have the same result. The API provisions development mock users and passes their principal through the motorcycle service; production identity verification is not implemented. Do not expose the database connection, unscoped SQL, or principal selection to clients; there is no PostgreSQL row-level security. Database constraints reinforce relationship integrity, but they do not authorize direct SQL access.
 
 ### Existing local database after the rename
 
@@ -108,7 +121,7 @@ Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizz
 
 Authentication establishes a verified principal at each external entry point. Application services authorize that principal and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
 
-Production authentication, application services, assistant tools, MCP, and deployment are **not implemented**. The internal database repository is principal-scoped but cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
+Production authentication, assistant tools, MCP, and deployment are **not implemented**. The initial motorcycle application service uses the principal-scoped database repository; the repository itself cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
 
 ## Architecture decision records
 
@@ -119,7 +132,7 @@ These records capture proposed direction, not permission to provision or deploy.
 - **Status:** Accepted.
 - **Context:** The web client needs a typed API for maintenance workflows.
 - **Decision:** Use NestJS with code-first GraphQL. Resolvers translate validated input and authenticated context into application-service calls; domain rules and authorization remain in services. Define explicit public operations and consistent errors without leaking sensitive details.
-- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. Neither NestJS nor GraphQL is installed yet.
+- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. The initial API provides motorcycle operations and a request-local loader.
 
 ### ADR 002: PostgreSQL and Drizzle
 
@@ -133,7 +146,7 @@ These records capture proposed direction, not permission to provision or deploy.
 - **Status:** Accepted.
 - **Context:** Motorcycle and maintenance data is private to its owner.
 - **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; an identity provider and session implementation remain to be selected.
-- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. Authentication is not implemented yet; repository isolation depends on its caller providing a verified principal.
+- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. Only the explicit development mock is implemented; production identity verification remains outstanding, and repository isolation depends on its caller providing a verified principal.
 
 ### ADR 004: Shared services for assistant and MCP
 
@@ -194,7 +207,7 @@ For comparison, price the fallback with the same non-database usage, excluding A
 
 #### I01b compatibility spike — evidence as of 2026-12-28
 
-**Recommendation: conditional plan-only investigation, not deployment.** ADR 006 remains proposed. The owner must approve the recommendation before I02 plan-only design proceeds; provisioning, deployment and architecture sign-off remain blocked on separate owner approval and the real-cloud and B02 checks below. No AWS resources were created or queried in this spike. No current engine/region combination has been confirmed orderable; documentation eligibility is not orderability. B02 (#5) is still in progress and was not integrated.
+**Recommendation: conditional plan-only investigation, not deployment.** ADR 006 remains proposed. The owner must approve the recommendation before I02 plan-only design proceeds; provisioning, deployment and architecture sign-off remain blocked on separate owner approval and the real-cloud and B02 checks below. No AWS resources were created or queried in this spike. No current engine/region combination has been confirmed orderable; documentation eligibility is not orderability. B02 (#5) is merged, but its service and authentication path has not been validated against Data API.
 
 | Case                                  | Evidence                                                                                                                                                             | Result / remaining work                                                                                                                                                                            |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -227,7 +240,7 @@ This is a **procedure, not authorization or a completed test**. Before execution
 4. Exercise sequential statements with one transaction ID, commit and rollback; race independent transactions on the same row, test lock timeouts, expiration after three minutes idle and concurrent requests with the same ID. Check results and final state from a fresh call. Do not assume a TCP connection, session settings or advisory lock persists between API calls. Record errors including `DatabaseResumingException`, access denied, secret denial, invalid SQL, size limits and transaction expiry; distinguish SDK retries from driver behavior.
 5. From a dedicated Lambda behind an HTTP API, measure warm calls, Lambda cold starts, pause after 600 seconds idle, resume, and resume after **more than 24 hours actually paused** using metrics/events rather than elapsed idle alone. Include end-to-end client, API Gateway, Lambda, Data API and database timing, multiple repetitions, failures and timeouts. Avoid health checks or connections that keep the writer awake. HTTP API has a 30-second integration limit; typical resume is about 15 seconds but >24h resume can exceed 30 seconds. A timeout is a failed synchronous experience, not proof the mutation rolled back.
 6. For safe reads, use bounded exponential backoff with jitter and a deadline; `DatabaseResumingException` cancels that request and triggers resume. For mutations, test a durable principal-scoped idempotency key and operation record atomically committed with the mutation, then intentionally drop the client response after commit and reconcile by authorized status lookup before any retry. Verify concurrent duplicate submissions yield one effect. No exactly-once claim follows from HTTP retries. If this contract or deadline fails, evaluate asynchronous operations or the fallback; Data API's 45-second timeout and `continueAfterTimeout` can outlive HTTP API's deadline.
-7. Record pass/fail/unverified, sanitized measurements and costs against each case; independently test the eventual B02 auth/service path with both adapters. Destroy the test Lambda, HTTP API, cluster and instances, secret, IAM resources, log groups and any approved snapshots/backups, then check resource inventory, billing and delayed charges. Record deletion evidence and report leftovers to the owner. Never delete existing or production resources.
+7. Record pass/fail/unverified, sanitized measurements and costs against each case; independently test the B02 auth/service path with both adapters. Destroy the test Lambda, HTTP API, cluster and instances, secret, IAM resources, log groups and any approved snapshots/backups, then check resource inventory, billing and delayed charges. Record deletion evidence and report leftovers to the owner. Never delete existing or production resources.
 
 **Bounded spike cost inputs, not a quote (2026-12-28):** in the AWS Pricing Calculator use `eu-west-1`, Aurora Standard, one writer, at most 36 ACU-hours, 36 hours elapsed, 1 GB database storage, 0.1 million I/O, one secret for 36 hours, 10,000 Data API request units, 1,000 Lambda invocations with measured GB-seconds, 1,000 HTTP API calls, and 0.1 GB log ingestion/storage. Add backup/snapshot storage, KMS, secret requests, egress, taxes and any other metered resource. Using the explicitly unverified ADR placeholder $0.14/ACU-hour gives **up to $5.04 compute for 36 hours at 1 ACU**, not a total-bill ceiling; 36 hours of a $0.40/month secret is about $0.02 using 730 hours. Replace every placeholder with a dated Ireland calculator export before approval. Failed pause, cleanup delay, retained snapshots and retries increase cost. The ADR's fallback sensitivity model prices private Single-AZ RDS `db.t4g.micro`, 20 GB gp3, VPC Lambda and a NAT gateway (about $59–$85/month using unverified placeholders, plus transfer/tax); verify current regional prices and every AWS API egress path before selecting it.
 
