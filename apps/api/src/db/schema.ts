@@ -1,0 +1,158 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const audit = () => ({
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const users = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  subject: text("subject").notNull().unique(),
+  ...audit(),
+});
+
+const owned = () => ({
+  id: uuid("id").defaultRandom().primaryKey(),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  ...audit(),
+});
+
+export const motorcycles = pgTable(
+  "motorcycles",
+  {
+    ...owned(),
+    name: text("name").notNull(),
+    vin: text("vin"),
+  },
+  (t) => [
+    unique().on(t.ownerId, t.id),
+    check("motorcycles_name_nonempty", sql`length(trim(${t.name})) > 0`),
+  ],
+);
+
+export const odometerReadings = pgTable(
+  "odometer_readings",
+  {
+    ...owned(),
+    motorcycleId: uuid("motorcycle_id").notNull(),
+    kilometers: integer("kilometers").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.ownerId, t.motorcycleId],
+      foreignColumns: [motorcycles.ownerId, motorcycles.id],
+    }).onDelete("cascade"),
+    check("odometer_kilometers_nonnegative", sql`${t.kilometers} >= 0`),
+  ],
+);
+
+export const maintenanceTemplates = pgTable(
+  "maintenance_templates",
+  {
+    ...owned(),
+    name: text("name").notNull(),
+    intervalKm: integer("interval_km"),
+    intervalMonths: integer("interval_months"),
+  },
+  (t) => [
+    unique().on(t.ownerId, t.id),
+    check("templates_name_nonempty", sql`length(trim(${t.name})) > 0`),
+    check("templates_interval_km_positive", sql`${t.intervalKm} > 0`),
+    check("templates_interval_months_positive", sql`${t.intervalMonths} > 0`),
+  ],
+);
+
+export const maintenanceEvents = pgTable(
+  "maintenance_events",
+  {
+    ...owned(),
+    motorcycleId: uuid("motorcycle_id").notNull(),
+    templateId: uuid("template_id"),
+    description: text("description").notNull(),
+    performedAt: timestamp("performed_at", { withTimezone: true }).notNull(),
+    kilometers: integer("kilometers"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.ownerId, t.motorcycleId],
+      foreignColumns: [motorcycles.ownerId, motorcycles.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.ownerId, t.templateId],
+      foreignColumns: [maintenanceTemplates.ownerId, maintenanceTemplates.id],
+    }),
+    check("events_description_nonempty", sql`length(trim(${t.description})) > 0`),
+    check("events_kilometers_nonnegative", sql`${t.kilometers} >= 0`),
+  ],
+);
+
+export const repairs = pgTable(
+  "repairs",
+  {
+    ...owned(),
+    motorcycleId: uuid("motorcycle_id").notNull(),
+    description: text("description").notNull(),
+    status: text("status").notNull().default("open"),
+  },
+  (t) => [
+    unique().on(t.ownerId, t.id),
+    foreignKey({
+      columns: [t.ownerId, t.motorcycleId],
+      foreignColumns: [motorcycles.ownerId, motorcycles.id],
+    }).onDelete("cascade"),
+    check("repairs_description_nonempty", sql`length(trim(${t.description})) > 0`),
+    check("repairs_status_valid", sql`${t.status} in ('open', 'completed')`),
+  ],
+);
+
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    ...owned(),
+    name: text("name").notNull(),
+  },
+  (t) => [
+    unique().on(t.ownerId, t.id),
+    check("suppliers_name_nonempty", sql`length(trim(${t.name})) > 0`),
+  ],
+);
+
+export const parts = pgTable(
+  "parts",
+  {
+    ...owned(),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    supplierId: uuid("supplier_id"),
+    repairId: uuid("repair_id"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.ownerId, t.supplierId],
+      foreignColumns: [suppliers.ownerId, suppliers.id],
+    }),
+    foreignKey({
+      columns: [t.ownerId, t.repairId],
+      foreignColumns: [repairs.ownerId, repairs.id],
+    }),
+    check("parts_name_nonempty", sql`length(trim(${t.name})) > 0`),
+    check("parts_quantity_positive", sql`${t.quantity} > 0`),
+  ],
+);
