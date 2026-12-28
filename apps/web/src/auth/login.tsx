@@ -57,7 +57,7 @@ export function LoginPage() {
               type="text"
               autoComplete="off"
               required
-              pattern="[A-Za-z0-9_-]{1,64}"
+              pattern="[-A-Za-z0-9_]{1,64}"
               value={subject}
               onChange={(event) => setSubject(event.target.value)}
               className="min-h-11 rounded-md border border-[#b8c5bb] px-3 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ce662f]"

@@ -120,8 +120,7 @@ function Overview() {
           </p>
           <h2 className="mt-4 text-2xl font-bold">My garage</h2>
           <p className="mt-3 leading-relaxed text-[#526257]">
-            Keep your motorcycles together in one place. Garage features are
-            coming soon.
+            See the motorcycles in your private garage.
           </p>
           <Link
             to="/garage"
@@ -193,6 +192,9 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "authenticated",
   beforeLoad: async () => {
+    if (defaultAuthAdapter.mode === "unavailable") {
+      throw redirect({ to: "/login" });
+    }
     if (!(await defaultAuthAdapter.getSession())) {
       throw redirect({ to: "/login" });
     }
