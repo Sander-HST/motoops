@@ -90,35 +90,35 @@ These records capture proposed direction, not permission to provision or deploy.
 
 ### ADR 001: Code-first GraphQL API
 
-- **Status:** Proposed.
+- **Status:** Accepted.
 - **Context:** The web client needs a typed API for maintenance workflows.
 - **Decision:** Use NestJS with code-first GraphQL. Resolvers translate validated input and authenticated context into application-service calls; domain rules and authorization remain in services. Define explicit public operations and consistent errors without leaking sensitive details.
 - **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. Neither NestJS nor GraphQL is installed yet.
 
 ### ADR 002: PostgreSQL and Drizzle
 
-- **Status:** Proposed.
+- **Status:** Accepted.
 - **Context:** Durable relational data and reproducible schema changes are needed.
 - **Decision:** Use PostgreSQL with Drizzle models and versioned migrations. Repository queries and writes must enforce ownership, including related records; database constraints should reinforce integrity where applicable.
 - **Consequences:** Test migrations, constraints and user-scoped CRUD against a test database. Local Compose is optional and separate from production; there are no models or migrations yet.
 
 ### ADR 003: Authentication and authorization boundary
 
-- **Status:** Proposed.
+- **Status:** Accepted.
 - **Context:** Motorcycle and maintenance data is private to its owner.
 - **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; an identity provider and session implementation remain to be selected.
 - **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. No authentication or isolation is implemented yet.
 
 ### ADR 004: Shared services for assistant and MCP
 
-- **Status:** Proposed.
+- **Status:** Accepted.
 - **Context:** An optional assistant and a future external MCP interface may offer the same operations as the UI.
 - **Decision:** Both use the same validated, authorized application services and principal as other callers. Expose only explicitly selected tools; require authorization for every call and user confirmation for mutations. No anonymous mutating tools. Core maintenance flows must work without AI.
 - **Consequences:** Test equivalent permissions, isolation, validation and mutation confirmation for each adapter. MCP transport, authorization and rate limiting require a separate design before exposure; neither adapter exists yet.
 
 ### ADR 005: Development and deployment boundaries
 
-- **Status:** Proposed.
+- **Status:** Accepted.
 - **Context:** Contributors need local development without access to live infrastructure or production data.
 - **Decision:** Keep local configuration and data separate from production, using local-only credentials and the optional localhost-bound Compose database. Plan AWS infrastructure with Terraform and deployments through GitHub Actions, subject to separate review of environment isolation, secrets, least privilege, approvals and rollback.
 - **Consequences:** No AWS resources, Terraform configuration or deployment workflows are provisioned by this decision. Never merge a PR, modify live AWS resources, run `terraform apply`, or deploy to production without explicit owner approval.
