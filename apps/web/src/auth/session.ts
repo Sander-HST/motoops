@@ -16,6 +16,7 @@ export type AuthAdapter = {
 };
 
 export const sessionKey = "torque-tend.session";
+const expiredKey = "torque-tend.session-expired";
 const stateKey = "torque-tend.oauth-state";
 const verifierKey = "torque-tend.oauth-verifier";
 const expiredEvent = "torque-tend:session-expired";
@@ -56,12 +57,19 @@ async function createChallenge(verifier: string) {
 }
 
 function saveSession(storage: Storage, session: AuthSession) {
+  storage.removeItem(expiredKey);
   storage.setItem(sessionKey, JSON.stringify(session));
 }
 
 function readSession(storage: Storage): AuthSession | null {
   const stored = storage.getItem(sessionKey);
-  if (!stored) return null;
+  if (!stored) {
+    if (storage.getItem(expiredKey)) {
+      storage.removeItem(expiredKey);
+      announceExpiredSession();
+    }
+    return null;
+  }
 
   try {
     const session = JSON.parse(stored) as AuthSession;
@@ -76,6 +84,7 @@ function readSession(storage: Storage): AuthSession | null {
     }
     if (session.expiresAt <= Date.now()) {
       storage.removeItem(sessionKey);
+      storage.setItem(expiredKey, "true");
       announceExpiredSession();
       return null;
     }
@@ -122,6 +131,7 @@ export class LocalDevelopmentAuthAdapter implements AuthAdapter {
 
   clearSession() {
     this.storage.removeItem(sessionKey);
+    this.storage.removeItem(expiredKey);
   }
 }
 
@@ -211,6 +221,7 @@ export class CognitoAuthAdapter implements AuthAdapter {
 
   clearSession() {
     this.storage.removeItem(sessionKey);
+    this.storage.removeItem(expiredKey);
   }
 
   private async exchangeCode(code: string, verifier: string) {

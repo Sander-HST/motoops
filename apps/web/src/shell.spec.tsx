@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ErrorState, LoadingState } from "./components/states";
 import { AuthProvider, defaultAuthAdapter } from "./auth/provider";
+import { sessionKey } from "./auth/session";
 import { routeTree } from "./router";
 
 beforeAll(() => {
@@ -97,6 +98,31 @@ describe("application shell", () => {
 
     expect(
       await screen.findByRole("heading", { name: "Ready for the road." }),
+    ).toBeTruthy();
+  });
+
+  it("explains an expired session even when routing checks it before the auth provider", async () => {
+    window.sessionStorage.setItem(
+      sessionKey,
+      JSON.stringify({
+        accessToken: "expired-token",
+        expiresAt: Date.now() - 1,
+        user: { id: "synthetic-rider" },
+      }),
+    );
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ["/garage"] }),
+    });
+
+    render(
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>,
+    );
+
+    expect(
+      await screen.findByText("Your session expired. Please sign in again."),
     ).toBeTruthy();
   });
 });
