@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ErrorState, LoadingState } from "./components/states";
+import { AuthProvider, defaultAuthAdapter } from "./auth/provider";
 import { routeTree } from "./router";
 
 beforeAll(() => {
@@ -14,18 +15,27 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
-function renderRoute(path: string) {
+async function renderRoute(path: string, authenticated = true) {
+  if (authenticated) {
+    await defaultAuthAdapter.signIn("rider@example.com");
+  } else {
+    await defaultAuthAdapter.signOut();
+  }
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
-  render(<RouterProvider router={router} />);
+  render(
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>,
+  );
   return router;
 }
 
 describe("application shell", () => {
   it("provides accessible navigation and navigates to a placeholder", async () => {
-    renderRoute("/");
+    await renderRoute("/");
     expect(
       await screen.findByRole("heading", { name: "Ready for the road." }),
     ).toBeTruthy();
@@ -50,7 +60,7 @@ describe("application shell", () => {
   });
 
   it("handles unknown routes without leaving the shell", async () => {
-    renderRoute("/missing");
+    await renderRoute("/missing");
     expect(
       await screen.findByRole("heading", { name: "Page not found" }),
     ).toBeTruthy();
@@ -70,5 +80,23 @@ describe("application shell", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("redirects protected pages to login and signs in a local development user", async () => {
+    await renderRoute("/garage", false);
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "rider@example.com" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use local development login" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Ready for the road." }),
+    ).toBeTruthy();
   });
 });

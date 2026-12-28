@@ -34,7 +34,20 @@ corepack pnpm build
 
 Run `corepack pnpm format` to format files. Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
 
-The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `apps/api` and `packages/contracts` remain empty TypeScript skeletons, and `infrastructure` is reserved for future infrastructure code.
+The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. It includes protected routes, session lifecycle UX, a Cognito Hosted UI-compatible OAuth 2.0 authorization-code/PKCE adapter, a development-only local login, and a typed GraphQL client. Garage and maintenance pages are placeholders. The API does not yet implement GraphQL operations or verify tokens; client-side route protection is only a user-experience boundary and is not authorization. `apps/api` and `packages/contracts` remain TypeScript skeletons, and `infrastructure` is reserved for future infrastructure code.
+
+For local Vite development, explicitly set `VITE_AUTH_MODE=local` in an ignored local environment file (for example `apps/web/.env.local`). This identity is stored only in the browser session and must never be accepted by an API as a verified credential. Production builds default to Cognito mode; provide these values in the same ignored file before starting or building the web app:
+
+```sh
+VITE_AUTH_MODE=cognito
+VITE_COGNITO_DOMAIN=https://your-cognito-domain.auth.eu-west-1.amazoncognito.com
+VITE_COGNITO_CLIENT_ID=your-public-app-client-id
+VITE_COGNITO_REDIRECT_URI=https://your-app.example.com/login
+VITE_COGNITO_LOGOUT_URI=https://your-app.example.com/
+VITE_GRAPHQL_ENDPOINT=https://your-api.example.com/graphql
+```
+
+Configure the Cognito public app client for authorization-code flow with PKCE and the exact callback/logout URLs above; do not configure a client secret in the browser. OAuth tokens are held in `sessionStorage` and sent only as an authorization header to the configured GraphQL endpoint. The typed `Viewer` operation is a client contract example; its server schema and implementation are not available yet.
 
 For an existing clone, update the remote URL:
 
@@ -82,9 +95,9 @@ Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizz
 
 `packages/contracts` is reserved for shared contracts, not server secrets or authorization logic. GraphQL resolvers and any assistant or MCP adapters are entry points to the same application services; they must not implement alternate business rules or access the database around those services. External MCP is future work, not an available endpoint.
 
-Authentication establishes a verified principal at each external entry point. Application services authorize that principal and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
+Authentication establishes a verified principal at each external entry point. The browser currently supports Cognito Hosted UI authorization-code flow with PKCE; the development-only mock identity is for UI work only and must never be trusted by an API. Client-side route guards and decoded token claims are not trusted by the API. The API must verify tokens and establish its own trusted principal before application services authorize and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
 
-Production authentication, authorization, database access, migrations, assistant tools, MCP, and deployment are **not implemented**. Each implementation must include validation and permission tests at its boundary and isolation tests using at least two users; the present smoke test does not establish these guarantees.
+Production API authentication and authorization, GraphQL resolvers/schema, database access, migrations, assistant tools, MCP, and deployment are **not implemented**. Each implementation must include validation and permission tests at its boundary and isolation tests using at least two users; the current frontend session flow does not establish these guarantees.
 
 ## Architecture decision records
 
@@ -108,8 +121,8 @@ These records capture proposed direction, not permission to provision or deploy.
 
 - **Status:** Accepted.
 - **Context:** Motorcycle and maintenance data is private to its owner.
-- **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; an identity provider and session implementation remain to be selected.
-- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. No authentication or isolation is implemented yet.
+- **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. The web client supports Cognito Hosted UI authorization-code flow with PKCE and uses a development-only local identity that is available only in Vite development mode. Browser route guards and decoded token claims are not trusted by the API.
+- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. The API token verifier and user isolation are not yet implemented.
 
 ### ADR 004: Shared services for assistant and MCP
 
