@@ -48,6 +48,7 @@ import { GraphQLError, type GraphQLFormattedError } from "graphql";
 import type { Request } from "express";
 import pg from "pg";
 import { forPrincipal, type Principal } from "./db/store.js";
+import { calculateMaintenanceDue, MAX_INTERVAL_MONTHS } from "./maintenance.js";
 
 type MotorcycleRow = Record<string, unknown>;
 type ApiContext = {
@@ -222,6 +223,145 @@ export class OdometerService {
   }
 }
 
+@Injectable()
+export class MaintenanceService {
+  constructor(private readonly database: Database) {}
+
+  async listRules(principal: Principal) {
+    const records = await forPrincipal(this.database.db, principal).list(
+      "maintenanceTemplates",
+    );
+    return records.map(maintenanceTemplateResult);
+  }
+
+  async createRule(principal: Principal, input: MaintenanceRuleInput) {
+    if (input.intervalKm == null && input.intervalMonths == null) {
+      throw new BadRequestException();
+    }
+    const record = await forPrincipal(this.database.db, principal).create(
+      "maintenanceTemplates",
+      input,
+    );
+    return maintenanceTemplateResult(record);
+  }
+
+  async updateRule(
+    principal: Principal,
+    id: string,
+    input: UpdateMaintenanceRuleInput,
+  ) {
+    if (Object.values(input).every((value) => value === undefined)) {
+      throw new BadRequestException();
+    }
+    const store = forPrincipal(this.database.db, principal);
+    const existing = await store.get("maintenanceTemplates", id);
+    if (!existing) return null;
+    const intervalKm =
+      input.intervalKm === undefined ? existing.interval_km : input.intervalKm;
+    const intervalMonths =
+      input.intervalMonths === undefined
+        ? existing.interval_months
+        : input.intervalMonths;
+    if (
+      (existing.interval_km != null || existing.interval_months != null) &&
+      intervalKm == null &&
+      intervalMonths == null
+    ) {
+      throw new BadRequestException();
+    }
+    const record = await store.update("maintenanceTemplates", id, input);
+    return record ? maintenanceTemplateResult(record) : null;
+  }
+
+  deleteRule(principal: Principal, id: string) {
+    return forPrincipal(this.database.db, principal).delete(
+      "maintenanceTemplates",
+      id,
+    );
+  }
+
+  async history(principal: Principal, motorcycleId: string) {
+    const rows = await forPrincipal(
+      this.database.db,
+      principal,
+    ).maintenanceHistory(motorcycleId);
+    return rows.map(maintenanceEventResult);
+  }
+
+  async complete(principal: Principal, input: CompleteMaintenanceInput) {
+    const store = forPrincipal(this.database.db, principal);
+    const motorcycle = await store.get("motorcycles", input.motorcycleId);
+    if (!motorcycle || motorcycle.archived_at !== null) return null;
+    if (
+      input.templateId &&
+      !(await store.get("maintenanceTemplates", input.templateId))
+    ) {
+      return null;
+    }
+    const record = await store.addMaintenanceEvent(input);
+    return record ? maintenanceEventResult(record) : null;
+  }
+
+  async schedule(principal: Principal, motorcycleId: string) {
+    const store = forPrincipal(this.database.db, principal);
+    const motorcycle = await store.get("motorcycles", motorcycleId);
+    if (!motorcycle || motorcycle.archived_at !== null) return [];
+    const asOf = new Date();
+    const [rules, history, currentKilometers] = await Promise.all([
+      store.list("maintenanceTemplates"),
+      store.maintenanceHistory(motorcycleId),
+      store.currentOdometer(motorcycleId, asOf),
+    ]);
+    return rules.map((record) => {
+      const due = calculateMaintenanceDue(
+        maintenanceTemplateResult(record),
+        history.map((event) => ({
+          templateId: event.template_id as string | null,
+          performedAt: event.performed_at as Date | string,
+          kilometers: event.kilometers as number | null,
+          createdAt: event.created_at as Date | string,
+        })),
+        currentKilometers,
+        asOf,
+      );
+      return {
+        ...due,
+        nextDueKilometers: due.nextDueKilometers?.toString() ?? null,
+      };
+    });
+  }
+}
+
+function maintenanceTemplateResult(record: Record<string, unknown>): {
+  id: string;
+  name: string;
+  intervalKm: number | null;
+  intervalMonths: number | null;
+} {
+  return {
+    id: record.id as string,
+    name: record.name as string,
+    intervalKm: record.interval_km as number | null,
+    intervalMonths: record.interval_months as number | null,
+  };
+}
+
+function maintenanceEventResult(record: Record<string, unknown>) {
+  return {
+    id: record.id,
+    motorcycleId: record.motorcycle_id,
+    templateId: record.template_id,
+    description: record.description,
+    performedAt: timestampResult(record.performed_at),
+    kilometers: record.kilometers,
+  };
+}
+
+function timestampResult(value: unknown) {
+  const parsed = value instanceof Date ? value : new Date(String(value));
+  return parsed.toISOString();
+}
+
 function motorcycleResult(record: Record<string, unknown>) {
   const archivedAt = record.archived_at;
   return {
@@ -234,13 +374,11 @@ function motorcycleResult(record: Record<string, unknown>) {
 }
 
 function odometerResult(record: Record<string, unknown>) {
-  const recordedAt = record.recorded_at;
   return {
     id: record.id,
     motorcycleId: record.motorcycle_id,
     kilometers: record.kilometers,
-    recordedAt:
-      recordedAt instanceof Date ? recordedAt.toISOString() : recordedAt,
+    recordedAt: timestampResult(record.recorded_at),
     correctionOfId: record.correction_of_id,
     correctionReason: record.correction_reason,
   };
@@ -355,6 +493,152 @@ export class CorrectOdometerReadingInput {
   reason!: string;
 }
 
+@ObjectType()
+class MaintenanceTemplate {
+  @Field(() => ID)
+  id!: string;
+
+  @Field()
+  name!: string;
+
+  @Field(() => Int, { nullable: true })
+  intervalKm!: number | null;
+
+  @Field(() => Int, { nullable: true })
+  intervalMonths!: number | null;
+}
+
+@ObjectType()
+class MaintenanceEvent {
+  @Field(() => ID)
+  id!: string;
+
+  @Field(() => ID)
+  motorcycleId!: string;
+
+  @Field(() => ID, { nullable: true })
+  templateId!: string | null;
+
+  @Field()
+  description!: string;
+
+  @Field()
+  performedAt!: string;
+
+  @Field(() => Int, { nullable: true })
+  kilometers!: number | null;
+}
+
+@ObjectType()
+class MaintenanceDue {
+  @Field(() => ID)
+  templateId!: string;
+
+  @Field()
+  name!: string;
+
+  @Field(() => Int, { nullable: true })
+  intervalKm!: number | null;
+
+  @Field(() => Int, { nullable: true })
+  intervalMonths!: number | null;
+
+  @Field(() => String, { nullable: true })
+  lastPerformedAt!: string | null;
+
+  @Field(() => Int, { nullable: true })
+  lastPerformedKilometers!: number | null;
+
+  @Field(() => String, { nullable: true })
+  nextDueAt!: string | null;
+
+  @Field(() => String, { nullable: true })
+  nextDueKilometers!: string | null;
+
+  @Field()
+  status!: string;
+
+  @Field(() => [String])
+  dueBy!: string[];
+}
+
+@InputType()
+class MaintenanceRuleInput {
+  @Field()
+  @IsString()
+  @Length(1, 255)
+  @Matches(/\S/)
+  name!: string;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  intervalKm?: number | null;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_INTERVAL_MONTHS)
+  intervalMonths?: number | null;
+}
+
+@InputType()
+class UpdateMaintenanceRuleInput {
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(1, 255)
+  @Matches(/\S/)
+  name?: string;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  intervalKm?: number | null;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_INTERVAL_MONTHS)
+  intervalMonths?: number | null;
+}
+
+@InputType()
+class CompleteMaintenanceInput {
+  @Field(() => ID)
+  @IsUUID()
+  motorcycleId!: string;
+
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsUUID()
+  templateId?: string | null;
+
+  @Field()
+  @IsString()
+  @Length(1, 5000)
+  @Matches(/\S/)
+  description!: string;
+
+  @Field()
+  @IsDateString()
+  @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
+  performedAt!: string;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  kilometers?: number | null;
+}
+
 @Resolver(() => Motorcycle)
 class MotorcyclesResolver {
   constructor(private readonly motorcycles: MotorcyclesService) {}
@@ -459,6 +743,67 @@ class OdometerResolver {
   }
 }
 
+@Resolver(() => MaintenanceTemplate)
+class MaintenanceResolver {
+  constructor(private readonly maintenance: MaintenanceService) {}
+
+  @Query(() => [MaintenanceTemplate])
+  maintenanceTemplates(@Context() context: ApiContext) {
+    return this.maintenance.listRules(context.principal!);
+  }
+
+  @Query(() => [MaintenanceEvent])
+  maintenanceHistory(
+    @Args("motorcycleId", { type: () => ID }, new ParseUUIDPipe())
+    motorcycleId: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.history(context.principal!, motorcycleId);
+  }
+
+  @Query(() => [MaintenanceDue])
+  maintenanceSchedule(
+    @Args("motorcycleId", { type: () => ID }, new ParseUUIDPipe())
+    motorcycleId: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.schedule(context.principal!, motorcycleId);
+  }
+
+  @Mutation(() => MaintenanceTemplate)
+  createMaintenanceTemplate(
+    @Args("input") input: MaintenanceRuleInput,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.createRule(context.principal!, input);
+  }
+
+  @Mutation(() => MaintenanceTemplate, { nullable: true })
+  updateMaintenanceTemplate(
+    @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Args("input") input: UpdateMaintenanceRuleInput,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.updateRule(context.principal!, id, input);
+  }
+
+  @Mutation(() => Boolean)
+  deleteMaintenanceTemplate(
+    @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.deleteRule(context.principal!, id);
+  }
+
+  @Mutation(() => MaintenanceEvent, { nullable: true })
+  completeMaintenance(
+    @Args("input") input: CompleteMaintenanceInput,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.complete(context.principal!, input);
+  }
+}
+
 @Controller()
 class HealthController {
   constructor(private readonly database: Database) {}
@@ -540,8 +885,10 @@ export function formatError(
     AuthService,
     MotorcyclesService,
     OdometerService,
+    MaintenanceService,
     MotorcyclesResolver,
     OdometerResolver,
+    MaintenanceResolver,
     { provide: APP_GUARD, useClass: AuthGuard },
     {
       provide: APP_PIPE,

@@ -57,6 +57,11 @@ test("public health and fail-closed GraphQL", async () => {
     assert.match(schema, /updateMotorcycle\(id: ID!, input:/);
     assert.match(schema, /deleteMotorcycle\(id: ID!\): Boolean!/);
     assert.match(schema, /odometerReadings\(motorcycleId: ID!\)/);
+    assert.match(schema, /maintenanceSchedule\(motorcycleId: ID!\)/);
+    assert.match(
+      schema,
+      /completeMaintenance\(input: CompleteMaintenanceInput!\)/,
+    );
     assert.deepEqual(await (await fetch(`${url}/health`)).json(), {
       status: "ok",
     });
@@ -336,6 +341,182 @@ test(
         ).data.correctOdometerReading,
         null,
       );
+      const createRule = `mutation($input: MaintenanceRuleInput!) {
+        createMaintenanceTemplate(input: $input) {
+          id name intervalKm intervalMonths
+        }
+      }`;
+      const missingInterval = await graphql(url, createRule, a, {
+        input: { name: "Unspecified service" },
+      });
+      assert.equal(missingInterval.errors[0].extensions.code, "BAD_USER_INPUT");
+      const invalidInterval = await graphql(url, createRule, a, {
+        input: { name: "Invalid service", intervalKm: 0 },
+      });
+      assert.equal(invalidInterval.errors[0].extensions.code, "BAD_USER_INPUT");
+      const rule = await graphql(url, createRule, a, {
+        input: { name: "Oil service", intervalKm: 5000, intervalMonths: 12 },
+      });
+      const ruleId = rule.data.createMaintenanceTemplate.id;
+      assert.equal(rule.data.createMaintenanceTemplate.intervalKm, 5000);
+      const updateRule = `mutation($id: ID!, $input: UpdateMaintenanceRuleInput!) {
+        updateMaintenanceTemplate(id: $id, input: $input) {
+          id intervalKm intervalMonths
+        }
+      }`;
+      const override = await graphql(url, updateRule, a, {
+        id: ruleId,
+        input: { intervalKm: 6000 },
+      });
+      assert.equal(override.data.updateMaintenanceTemplate.intervalKm, 6000);
+      assert.equal(override.data.updateMaintenanceTemplate.intervalMonths, 12);
+      const invalidOverride = await graphql(url, updateRule, a, {
+        id: ruleId,
+        input: { intervalKm: null, intervalMonths: null },
+      });
+      assert.equal(invalidOverride.errors[0].extensions.code, "BAD_USER_INPUT");
+      assert.equal(
+        (
+          await graphql(url, updateRule, b, {
+            id: ruleId,
+            input: { intervalKm: 100 },
+          })
+        ).data.updateMaintenanceTemplate,
+        null,
+      );
+      const complete = `mutation($input: CompleteMaintenanceInput!) {
+        completeMaintenance(input: $input) {
+          id motorcycleId templateId description performedAt kilometers
+        }
+      }`;
+      const completion = await graphql(url, complete, a, {
+        input: {
+          motorcycleId: id,
+          templateId: ruleId,
+          description: "Oil and filter",
+          performedAt: "2025-01-01T00:30:00-05:00",
+          kilometers: 1250,
+        },
+      });
+      assert.equal(
+        completion.data.completeMaintenance.performedAt,
+        "2025-01-01T05:30:00.000Z",
+      );
+      const missingOffset = await graphql(url, complete, a, {
+        input: {
+          motorcycleId: id,
+          templateId: ruleId,
+          description: "Invalid timestamp",
+          performedAt: "2025-01-01T00:30:00",
+        },
+      });
+      assert.equal(missingOffset.errors[0].extensions.code, "BAD_USER_INPUT");
+      assert.equal(
+        (
+          await graphql(url, complete, b, {
+            input: {
+              motorcycleId: id,
+              templateId: ruleId,
+              description: "Foreign completion",
+              performedAt: "2025-01-01T00:30:00Z",
+            },
+          })
+        ).data.completeMaintenance,
+        null,
+      );
+      const maintenanceHistory = await graphql(
+        url,
+        `
+          query ($motorcycleId: ID!) {
+            maintenanceHistory(motorcycleId: $motorcycleId) {
+              id
+              templateId
+              performedAt
+              kilometers
+            }
+          }
+        `,
+        a,
+        { motorcycleId: id },
+      );
+      assert.equal(maintenanceHistory.data.maintenanceHistory.length, 1);
+      assert.deepEqual(
+        (
+          await graphql(
+            url,
+            `
+              query ($motorcycleId: ID!) {
+                maintenanceHistory(motorcycleId: $motorcycleId) {
+                  id
+                }
+              }
+            `,
+            b,
+            { motorcycleId: id },
+          )
+        ).data.maintenanceHistory,
+        [],
+      );
+      const schedule = await graphql(
+        url,
+        `
+          query ($motorcycleId: ID!) {
+            maintenanceSchedule(motorcycleId: $motorcycleId) {
+              templateId
+              intervalKm
+              intervalMonths
+              lastPerformedAt
+              lastPerformedKilometers
+              nextDueAt
+              nextDueKilometers
+              status
+              dueBy
+            }
+          }
+        `,
+        a,
+        { motorcycleId: id },
+      );
+      assert.equal(schedule.data.maintenanceSchedule.length, 1);
+      assert.equal(schedule.data.maintenanceSchedule[0].intervalKm, 6000);
+      assert.equal(
+        schedule.data.maintenanceSchedule[0].nextDueKilometers,
+        "7250",
+      );
+      assert.equal(schedule.data.maintenanceSchedule[0].status, "due");
+      assert.deepEqual(schedule.data.maintenanceSchedule[0].dueBy, ["time"]);
+      assert.equal(
+        (
+          await graphql(
+            url,
+            `
+              mutation ($id: ID!) {
+                deleteMaintenanceTemplate(id: $id)
+              }
+            `,
+            a,
+            { id: ruleId },
+          )
+        ).data.deleteMaintenanceTemplate,
+        false,
+      );
+      assert.deepEqual(
+        (
+          await graphql(
+            url,
+            `
+              query ($motorcycleId: ID!) {
+                maintenanceSchedule(motorcycleId: $motorcycleId) {
+                  templateId
+                }
+              }
+            `,
+            b,
+            { motorcycleId: id },
+          )
+        ).data.maintenanceSchedule,
+        [],
+      );
       const invalidReading = await graphql(url, addReading, a, {
         input: {
           motorcycleId: id,
@@ -345,6 +526,19 @@ test(
       });
       assert.equal(invalidReading.errors[0].extensions.code, "BAD_USER_INPUT");
       await graphql(url, archive, a, { id });
+      assert.equal(
+        (
+          await graphql(url, complete, a, {
+            input: {
+              motorcycleId: id,
+              templateId: ruleId,
+              description: "Archived bike completion",
+              performedAt: "2025-03-01T00:00:00Z",
+            },
+          })
+        ).data.completeMaintenance,
+        null,
+      );
       assert.equal(
         (
           await graphql(url, addReading, a, {
