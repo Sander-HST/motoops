@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { URL } from "node:url";
 import assert from "node:assert/strict";
 
 test("workspace entry points load", async () => {
