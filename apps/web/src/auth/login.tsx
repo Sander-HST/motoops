@@ -71,14 +71,14 @@ export function LoginPage() {
             user; it is not an authentication credential.
           </p>
         </form>
-      ) : (
+      ) : status !== "error" ? (
         <p
           role="alert"
           className="mt-5 rounded-md bg-[#fff4ec] p-3 text-sm text-[#7b3518]"
         >
           {error || "Production authentication is not implemented."}
         </p>
-      )}
+      ) : null}
     </section>
   );
 }

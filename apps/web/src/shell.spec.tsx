@@ -8,7 +8,11 @@ import {
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ErrorState, LoadingState } from "./components/states";
 import { AuthProvider } from "./auth/provider";
-import { defaultAuthAdapter, sessionKey } from "./auth/session";
+import {
+  createAuthAdapter,
+  defaultAuthAdapter,
+  sessionKey,
+} from "./auth/session";
 import { routeTree } from "./router";
 
 beforeAll(() => {
@@ -19,18 +23,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderRoute(path: string, authenticated = true) {
-  if (authenticated) {
-    await defaultAuthAdapter.signIn("rider");
-  } else {
-    await defaultAuthAdapter.signOut();
+async function renderRoute(
+  path: string,
+  authenticated = true,
+  adapter = defaultAuthAdapter,
+) {
+  if (adapter.mode === "mock") {
+    if (authenticated) {
+      await adapter.signIn("rider");
+    } else {
+      await adapter.signOut();
+    }
   }
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   render(
-    <AuthProvider>
+    <AuthProvider adapter={adapter}>
       <RouterProvider router={router} />
     </AuthProvider>,
   );
@@ -126,6 +136,20 @@ describe("application shell", () => {
         "No motorcycles yet. Your garage is ready when you are.",
       ),
     ).toBeTruthy();
+  });
+
+  it("fails closed when a production build requests mock authentication", async () => {
+    const adapter = createAuthAdapter(
+      { ...import.meta.env, VITE_AUTH_MODE: "mock" },
+      false,
+    );
+    await renderRoute("/login", false, adapter);
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain(
+      "cannot be enabled in a production build",
+    );
+    expect(screen.queryByLabelText("Development user")).toBeNull();
   });
 
   it("explains an expired session even when routing checks it before the auth provider", async () => {
