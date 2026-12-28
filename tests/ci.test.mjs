@@ -14,6 +14,15 @@ test("CI runs the workspace and security gates on pull requests", async () => {
   assert.match(workflow, / {2}contents: read\n/);
   assert.match(workflow, / {2}cancel-in-progress: true\n/);
   assert.match(workflow, / {10}cache: pnpm\n/);
+  for (const job of ["quality", "codeql"]) {
+    assert.match(
+      workflow,
+      new RegExp(
+        `^  ${job}:\\n(?:(?!^  [a-z_]+:\\n)[\\s\\S])*?    steps:\\n      - uses: actions/checkout@[^\\n]+\\n        env:\\n          GIT_DEFAULT_HASH: sha256\\n`,
+        "m",
+      ),
+    );
+  }
   for (const command of [
     "install --frozen-lockfile",
     "lint",
