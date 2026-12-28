@@ -70,3 +70,29 @@ test("AWS decision record captures the selected database and approval gates", as
     assert.ok(adr.includes(requirement), requirement);
   }
 });
+
+test("deployment contract identifies B02a and blocks premature deployment", async () => {
+  const adr = await readFile(
+    new URL("../docs/aws-hosting.md", import.meta.url),
+    "utf8",
+  );
+  for (const requirement of [
+    "I02 remains plan-only",
+    "B02a owns the Lambda bootstrap",
+    "nodejs24.x",
+    "lambda.handler",
+    "payload format version 2.0",
+    "Authorization Code with PKCE",
+    "torquetend/access",
+    "token_use=access",
+    "verified issuer and subject",
+    "without a TCP fallback",
+    "terraform init -backend=false",
+    "this repository cannot meaningfully run Terraform validation or a PR plan",
+    "Authenticated deployment and smoke tests are currently blocked",
+    "Never blindly retry",
+    "No live provisioning",
+  ]) {
+    assert.ok(adr.includes(requirement), requirement);
+  }
+});
