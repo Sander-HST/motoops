@@ -34,6 +34,7 @@ corepack pnpm build
 ```
 
 CI also runs dependency auditing, CodeQL and PostgreSQL integration tests. See [CI and local development](docs/local-development.md#continuous-integration).
+CI retains a SHA-labelled frontend preview artifact for seven days; it is not a deployable release.
 
 ## Architecture
 
@@ -51,6 +52,7 @@ This decision is accepted as an architectural direction. Exact Aurora version, r
 
 - [Application architecture and ADR 001–005](docs/architecture.md)
 - [ADR 006 — AWS hosting, database decision and cost model](docs/aws-hosting.md)
+- [Deployment integration contract and rollback](docs/aws-hosting.md#deployment-integration-contract)
 - [I01b — Aurora compatibility evidence and validation runbook](docs/aurora-validation.md)
 
 ## Contributing
