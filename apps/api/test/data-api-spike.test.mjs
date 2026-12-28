@@ -91,3 +91,21 @@ test("Data API driver exposes malformed metadata and unsupported raw array param
     /Unknown type/,
   );
 });
+
+test("Data API driver preserves mocked service errors without retrying", async () => {
+  for (const name of [
+    "DatabaseResumingException",
+    "StatementTimeoutException",
+    "AccessDeniedException",
+  ]) {
+    const failure = Object.assign(new Error("synthetic failure"), { name });
+    const { db, calls } = fixture(() => {
+      throw failure;
+    });
+    await assert.rejects(
+      db.execute(sql`select ${1}`),
+      (error) => error.cause === failure,
+    );
+    assert.equal(calls.length, 1);
+  }
+});
