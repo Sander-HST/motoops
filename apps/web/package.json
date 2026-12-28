@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "generate": "corepack pnpm --filter @torque-tend/api build && node ../api/dist/schema.js > ../api/schema.graphql && graphql-codegen --config codegen.yml",
+    "generate": "corepack pnpm --filter @torque-tend/api build && node ../api/dist/schema.js > ../api/schema.graphql && graphql-codegen --config codegen.yml && prettier --write src/graphql/generated.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
