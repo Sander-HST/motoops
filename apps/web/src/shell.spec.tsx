@@ -7,18 +7,21 @@ import {
 } from "@tanstack/react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ErrorState, LoadingState } from "./components/states";
-import { AuthProvider, defaultAuthAdapter } from "./auth/provider";
-import { sessionKey } from "./auth/session";
+import { AuthProvider } from "./auth/provider";
+import { defaultAuthAdapter, sessionKey } from "./auth/session";
 import { routeTree } from "./router";
 
 beforeAll(() => {
   window.scrollTo = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 async function renderRoute(path: string, authenticated = true) {
   if (authenticated) {
-    await defaultAuthAdapter.signIn("rider@example.com");
+    await defaultAuthAdapter.signIn("rider");
   } else {
     await defaultAuthAdapter.signOut();
   }
@@ -36,6 +39,14 @@ async function renderRoute(path: string, authenticated = true) {
 
 describe("application shell", () => {
   it("provides accessible navigation and navigates to a placeholder", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ data: { motorcyclesList: [] } })),
+        ),
+    );
     await renderRoute("/");
     expect(
       await screen.findByRole("heading", { name: "Ready for the road." }),
@@ -56,7 +67,9 @@ describe("application shell", () => {
     ).toBeTruthy();
     expect(garage!.getAttribute("aria-current")).toBe("page");
     expect(
-      screen.getByText("Garage features are not available yet."),
+      await screen.findByText(
+        "No motorcycles yet. Your garage is ready when you are.",
+      ),
     ).toBeTruthy();
   });
 
@@ -83,21 +96,35 @@ describe("application shell", () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
-  it("redirects protected pages to login and signs in a local development user", async () => {
+  it("redirects protected pages to login and signs in a local mock user", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ data: { motorcyclesList: [] } })),
+        ),
+    );
     await renderRoute("/garage", false);
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
     ).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Email address"), {
-      target: { value: "rider@example.com" },
+    fireEvent.change(screen.getByLabelText("Development user"), {
+      target: { value: "rider" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Use local development login" }),
+      screen.getByRole("button", { name: "Sign in with local mock user" }),
     );
 
     expect(
       await screen.findByRole("heading", { name: "Ready for the road." }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "My garage" }));
+    expect(
+      await screen.findByText(
+        "No motorcycles yet. Your garage is ready when you are.",
+      ),
     ).toBeTruthy();
   });
 
@@ -105,9 +132,8 @@ describe("application shell", () => {
     window.sessionStorage.setItem(
       sessionKey,
       JSON.stringify({
-        accessToken: "expired-token",
+        subject: "synthetic-rider",
         expiresAt: Date.now() - 1,
-        user: { id: "synthetic-rider" },
       }),
     );
     const router = createRouter({

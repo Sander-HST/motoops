@@ -6,7 +6,7 @@ import { Button } from "../components/ui/button";
 export function LoginPage() {
   const { adapter, status, error, signIn, session } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const [subject, setSubject] = useState("");
 
   useEffect(() => {
     if (status === "authenticated") void navigate({ to: "/" });
@@ -39,54 +39,45 @@ export function LoginPage() {
       )}
       {status === "authenticated" && (
         <p role="status" className="mt-5 text-sm text-[#526257]">
-          Signed in{session?.user.email ? ` as ${session.user.email}` : ""}.
+          Signed in{session?.subject ? ` as ${session.subject}` : ""}.
         </p>
       )}
-      {adapter.mode === "local" ? (
+      {adapter.mode === "mock" ? (
         <form
           className="mt-6 grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            void signIn(email);
+            void signIn(subject);
           }}
         >
-          <label className="grid gap-2 text-sm font-semibold" htmlFor="email">
-            Email address
+          <label className="grid gap-2 text-sm font-semibold" htmlFor="subject">
+            Development user
             <input
-              id="email"
-              type="email"
-              autoComplete="email"
+              id="subject"
+              type="text"
+              autoComplete="off"
               required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              pattern="[A-Za-z0-9_-]{1,64}"
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
               className="min-h-11 rounded-md border border-[#b8c5bb] px-3 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ce662f]"
             />
           </label>
           <Button type="submit" disabled={status === "loading"}>
-            Use local development login
+            Sign in with local mock user
           </Button>
           <p className="text-xs leading-relaxed text-[#66766b]">
-            Development only. This local identity is not accepted as a
-            production credential.
+            Local development only. This value selects an isolated synthetic
+            user; it is not an authentication credential.
           </p>
         </form>
-      ) : adapter.mode === "cognito" ? (
-        <Button
-          className="mt-6 w-full"
-          onClick={() => void signIn()}
-          disabled={status === "loading"}
-        >
-          Continue with Cognito
-        </Button>
       ) : (
-        !error && (
-          <p
-            role="alert"
-            className="mt-5 rounded-md bg-[#fff4ec] p-3 text-sm text-[#7b3518]"
-          >
-            Authentication is not configured for this environment.
-          </p>
-        )
+        <p
+          role="alert"
+          className="mt-5 rounded-md bg-[#fff4ec] p-3 text-sm text-[#7b3518]"
+        >
+          {error || "Production authentication is not implemented."}
+        </p>
       )}
     </section>
   );

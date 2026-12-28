@@ -1,0 +1,20 @@
+query MotorcyclesList {
+  motorcyclesList {
+    id
+    name
+  }
+}
+
+query Motorcycle($id: ID!) {
+  motorcycle(id: $id) {
+    id
+    name
+  }
+}
+
+mutation CreateMotorcycle($input: CreateMotorcycleInput!) {
+  createMotorcycle(input: $input) {
+    id
+    name
+  }
+}

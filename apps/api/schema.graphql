@@ -1,0 +1,17 @@
+input CreateMotorcycleInput {
+  name: String!
+}
+
+type Motorcycle {
+  id: ID!
+  name: String!
+}
+
+type Mutation {
+  createMotorcycle(input: CreateMotorcycleInput!): Motorcycle!
+}
+
+type Query {
+  motorcycle(id: ID!): Motorcycle
+  motorcyclesList: [Motorcycle!]!
+}

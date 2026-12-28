@@ -1,0 +1,6 @@
+schema: ../api/schema.graphql
+documents: src/graphql/operations.graphql
+generates:
+  src/graphql/generated.ts:
+    plugins:
+      - typescript-operations

@@ -9,7 +9,9 @@ import {
 } from "@tanstack/react-router";
 import { ErrorState, LoadingState } from "./components/states";
 import { LoginPage } from "./auth/login";
-import { defaultAuthAdapter, useAuth } from "./auth/provider";
+import { useAuth } from "./auth/provider";
+import { defaultAuthAdapter } from "./auth/session";
+import { Garage } from "./garage";
 
 const navigation = [
   { to: "/", label: "Overview" },
@@ -73,7 +75,7 @@ function Shell() {
           </nav>
           {status === "authenticated" && (
             <div className="flex items-center gap-3 text-sm">
-              <span className="text-[#d4dfd6]">{session?.user.email}</span>
+              <span className="text-[#d4dfd6]">{session?.subject}</span>
               <button
                 type="button"
                 className="rounded px-3 py-2 font-semibold text-white hover:bg-[#2b4034] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
@@ -221,12 +223,7 @@ const indexRoute = createRoute({
 const garageRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/garage",
-  component: () => (
-    <Placeholder
-      title="My garage"
-      description="Garage features are not available yet."
-    />
-  ),
+  component: Garage,
 });
 const maintenanceRoute = createRoute({
   getParentRoute: () => appRoute,

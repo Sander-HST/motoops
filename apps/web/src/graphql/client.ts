@@ -1,14 +1,24 @@
-import type { TypedOperation } from "./generated";
+import { defaultAuthAdapter } from "../auth/session";
 
 type GraphQLResponse<TResult> = {
   data?: TResult;
-  errors?: Array<{ message?: string }>;
+  errors?: Array<{
+    message?: string;
+    extensions?: { code?: string };
+  }>;
+};
+
+export type TypedOperation<TResult, TVariables> = {
+  operationName: string;
+  source: string;
+  __result?: TResult;
+  __variables?: TVariables;
 };
 
 export class GraphQLRequestError extends Error {
   constructor(
     message: string,
-    readonly status?: number,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "GraphQLRequestError";
@@ -18,20 +28,19 @@ export class GraphQLRequestError extends Error {
 export class GraphQLClient {
   constructor(
     private readonly endpoint: string,
-    private readonly getAccessToken: () => Promise<string | null>,
-    private readonly fetcher: typeof fetch = fetch,
+    private readonly requestHeaders: () => Promise<Record<string, string>>,
+    private readonly fetcher?: typeof fetch,
   ) {}
 
   async request<TResult, TVariables>(
     operation: TypedOperation<TResult, TVariables>,
     variables: TVariables,
   ): Promise<TResult> {
-    const token = await this.getAccessToken();
-    const response = await this.fetcher(this.endpoint, {
+    const response = await (this.fetcher ?? fetch)(this.endpoint, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(token ? { authorization: "Bearer " + token } : {}),
+        ...(await this.requestHeaders()),
       },
       body: JSON.stringify({
         operationName: operation.operationName,
@@ -40,56 +49,46 @@ export class GraphQLClient {
       }),
     });
 
-    if (response.status === 401) {
-      window.dispatchEvent(new Event("torque-tend:session-expired"));
-      throw new GraphQLRequestError(
-        "Your session has expired. Please sign in again.",
-        401,
-      );
-    }
     if (!response.ok) {
       throw new GraphQLRequestError(
         "The service could not complete your request.",
-        response.status,
+        `HTTP_${response.status}`,
       );
     }
 
-    const result = (await response.json()) as GraphQLResponse<TResult>;
-    if (result.errors?.length) {
+    let result: GraphQLResponse<TResult>;
+    try {
+      result = (await response.json()) as GraphQLResponse<TResult>;
+    } catch {
       throw new GraphQLRequestError(
-        result.errors
-          .map((error) => error.message ?? "GraphQL request failed.")
-          .join("; "),
+        "The service returned an invalid response.",
       );
     }
-    if (!result.data)
+    if (result.errors?.length) {
+      const code = result.errors[0]?.extensions?.code;
+      if (code === "UNAUTHENTICATED") {
+        window.dispatchEvent(new Event("torque-tend:session-expired"));
+        throw new GraphQLRequestError(
+          "Authentication required. Sign in again.",
+          code,
+        );
+      }
+      if (code === "BAD_USER_INPUT") {
+        throw new GraphQLRequestError("Invalid request.", code);
+      }
+      throw new GraphQLRequestError(
+        "The service encountered an internal error.",
+        code ?? "INTERNAL_SERVER_ERROR",
+      );
+    }
+    if (!result.data) {
       throw new GraphQLRequestError("The service returned no data.");
+    }
     return result.data;
   }
 }
 
 export const graphqlClient = new GraphQLClient(
   import.meta.env.VITE_GRAPHQL_ENDPOINT ?? "/graphql",
-  async () => {
-    const stored = window.sessionStorage.getItem("torque-tend.session");
-    if (!stored) return null;
-    try {
-      const session = JSON.parse(stored) as {
-        accessToken?: unknown;
-        expiresAt?: unknown;
-      };
-      if (
-        typeof session.accessToken !== "string" ||
-        typeof session.expiresAt !== "number" ||
-        session.expiresAt <= Date.now()
-      ) {
-        window.dispatchEvent(new Event("torque-tend:session-expired"));
-        return null;
-      }
-      return session.accessToken;
-    } catch {
-      window.sessionStorage.removeItem("torque-tend.session");
-      return null;
-    }
-  },
+  () => defaultAuthAdapter.requestHeaders(),
 );

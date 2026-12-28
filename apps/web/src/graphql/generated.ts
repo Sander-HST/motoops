@@ -1,26 +1,33 @@
-export type ViewerQuery = {
-  viewer: {
-    id: string;
-    email: string;
-  };
+/** Internal type. DO NOT USE DIRECTLY. */
+type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
+/** Internal type. DO NOT USE DIRECTLY. */
+export type Incremental<T> =
+  | T
+  | {
+      [P in keyof T]?: P extends " $fragmentName" | "__typename" ? T[P] : never;
+    };
+export type CreateMotorcycleInput = {
+  name: string;
 };
 
-export type ViewerQueryVariables = Record<string, never>;
+export type MotorcyclesListQueryVariables = Exact<{ [key: string]: never }>;
 
-export type TypedOperation<TResult, TVariables> = {
-  operationName: string;
-  source: string;
-  __result?: TResult;
-  __variables?: TVariables;
+export type MotorcyclesListQuery = {
+  motorcyclesList: Array<{ id: string; name: string }>;
 };
 
-export const ViewerDocument: TypedOperation<ViewerQuery, ViewerQueryVariables> =
-  {
-    operationName: "Viewer",
-    source: `query Viewer {
-  viewer {
-    id
-    email
-  }
-}`,
-  };
+export type MotorcycleQueryVariables = Exact<{
+  id: string | number;
+}>;
+
+export type MotorcycleQuery = {
+  motorcycle: { id: string; name: string } | null;
+};
+
+export type CreateMotorcycleMutationVariables = Exact<{
+  input: CreateMotorcycleInput;
+}>;
+
+export type CreateMotorcycleMutation = {
+  createMotorcycle: { id: string; name: string };
+};

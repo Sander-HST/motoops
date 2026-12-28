@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import {
-  createAuthAdapter,
+  defaultAuthAdapter,
   expiredEvent,
   type AuthAdapter,
   type AuthSession,
@@ -22,11 +22,10 @@ type AuthContextValue = {
   status: AuthStatus;
   session: AuthSession | null;
   error: string | null;
-  signIn(email?: string): Promise<void>;
+  signIn(subject: string): Promise<void>;
   signOut(): Promise<void>;
 };
 
-export const defaultAuthAdapter = createAuthAdapter(import.meta.env);
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({
@@ -86,14 +85,12 @@ export function AuthProvider({
   }, [expire, session]);
 
   const signIn = useCallback(
-    async (email?: string) => {
+    async (subject: string) => {
       setError(null);
       try {
-        const signedIn = await adapter.signIn(email);
-        if (signedIn) {
-          setSession(signedIn);
-          setStatus("authenticated");
-        }
+        const signedIn = await adapter.signIn(subject);
+        setSession(signedIn);
+        setStatus("authenticated");
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Sign-in failed.");
         setStatus("error");
