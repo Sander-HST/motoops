@@ -121,6 +121,9 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
 
   return {
     async create(entity: Entity, input: unknown) {
+      if (entity === "odometerReadings") {
+        throw new Error("Use an append-only odometer operation");
+      }
       const def = definition(entity);
       const entries = values(entity, input, false);
       const result = await db.execute(sql`
@@ -136,6 +139,17 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
       const result = await db.execute(sql`
         select * from ${sql.identifier(def.table)}
         where owner_id = ${ownerId}
+        ${entity === "motorcycles" ? sql`and archived_at is null` : sql``}
+        order by created_at, id
+      `);
+      return result.rows;
+    },
+    async listMotorcycles(includeArchived = false) {
+      const include = z.boolean().parse(includeArchived);
+      const result = await db.execute(sql`
+        select * from motorcycles
+        where owner_id = ${ownerId}
+          and (${include} or archived_at is null)
         order by created_at, id
       `);
       return result.rows;
@@ -150,6 +164,9 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
       return result.rows[0] ?? null;
     },
     async update(entity: Entity, recordId: string, input: unknown) {
+      if (entity === "odometerReadings") {
+        throw new Error("Odometer readings are immutable");
+      }
       const def = definition(entity);
       const parsedId = id.parse(recordId);
       const entries = values(entity, input, true);
@@ -161,19 +178,101 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
         )},
             updated_at = now()
         where owner_id = ${ownerId} and id = ${parsedId}
+          ${entity === "motorcycles" ? sql`and archived_at is null` : sql``}
         returning *
       `);
       return result.rows[0] ?? null;
     },
     async delete(entity: Entity, recordId: string) {
+      if (entity === "odometerReadings") {
+        throw new Error("Odometer readings are immutable");
+      }
       const def = definition(entity);
       const parsedId = id.parse(recordId);
       const result = await db.execute(sql`
         delete from ${sql.identifier(def.table)}
         where owner_id = ${ownerId} and id = ${parsedId}
+          ${
+            entity === "motorcycles"
+              ? sql`and not exists (
+                select 1 from odometer_readings
+                where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
+              )`
+              : sql``
+          }
         returning id
       `);
       return result.rows.length !== 0;
+    },
+    async archiveMotorcycle(recordId: string, archived: boolean) {
+      const parsedId = id.parse(recordId);
+      const shouldArchive = z.boolean().parse(archived);
+      const result = await db.execute(sql`
+        update motorcycles
+        set archived_at = ${shouldArchive ? sql`coalesce(archived_at, now())` : sql`null`},
+            updated_at = now()
+        where owner_id = ${ownerId} and id = ${parsedId}
+        returning *
+      `);
+      return result.rows[0] ?? null;
+    },
+    async odometerHistory(motorcycleId: string) {
+      const parsedId = id.parse(motorcycleId);
+      const result = await db.execute(sql`
+        select * from odometer_readings
+        where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
+        order by recorded_at, created_at, id
+      `);
+      return result.rows;
+    },
+    async addOdometerReading(input: unknown) {
+      const parsed = z
+        .strictObject({
+          motorcycleId: id,
+          kilometers,
+          recordedAt: instant,
+        })
+        .parse(input);
+      const result = await db.execute(sql`
+        insert into odometer_readings
+          (owner_id, motorcycle_id, kilometers, recorded_at)
+        select ${ownerId}, motorcycles.id, ${parsed.kilometers},
+          ${new Date(parsed.recordedAt)}
+        from motorcycles
+        where motorcycles.owner_id = ${ownerId}
+          and motorcycles.id = ${parsed.motorcycleId}
+          and motorcycles.archived_at is null
+        returning *
+      `);
+      return result.rows[0] ?? null;
+    },
+    async correctOdometerReading(input: unknown) {
+      const parsed = z
+        .strictObject({
+          readingId: id,
+          kilometers,
+          recordedAt: instant,
+          reason: z.string().trim().min(1).max(1000),
+        })
+        .parse(input);
+      const target = await db.execute(sql`
+        select motorcycle_id from odometer_readings
+        where owner_id = ${ownerId} and id = ${parsed.readingId}
+      `);
+      const motorcycleId = target.rows[0]?.motorcycle_id;
+      if (!motorcycleId) return null;
+      const result = await db.execute(sql`
+        insert into odometer_readings
+          (owner_id, motorcycle_id, kilometers, recorded_at, correction_of_id, correction_reason)
+        select ${ownerId}, motorcycles.id, ${parsed.kilometers},
+          ${new Date(parsed.recordedAt)}, ${parsed.readingId}, ${parsed.reason}
+        from motorcycles
+        where motorcycles.owner_id = ${ownerId}
+          and motorcycles.id = ${motorcycleId}
+          and motorcycles.archived_at is null
+        returning *
+      `);
+      return result.rows[0] ?? null;
     },
   };
 }

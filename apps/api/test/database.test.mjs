@@ -48,15 +48,6 @@ test(
       const supplier = await a.create("suppliers", { name: "Supplier" });
       const fixtures = [
         ["motorcycles", bike, { name: "New bike" }],
-        [
-          "odometerReadings",
-          await a.create("odometerReadings", {
-            motorcycleId: bike.id,
-            kilometers: 0,
-            recordedAt: "2025-01-01T00:00:00Z",
-          }),
-          { kilometers: 100 },
-        ],
         ["maintenanceTemplates", template, { name: "New template" }],
         [
           "maintenanceEvents",
@@ -105,6 +96,65 @@ test(
       assert.equal((await a.get("motorcycles", bike.id)).name, "Updated");
       assert.equal(await a.get("motorcycles", bikeB.id), null);
       assert.equal(await a.delete("motorcycles", bikeB.id), false);
+      const reading = await a.addOdometerReading({
+        motorcycleId: bike.id,
+        kilometers: 0,
+        recordedAt: "2025-01-01T00:00:00Z",
+      });
+      assert.equal(
+        (await a.get("odometerReadings", reading.id)).id,
+        reading.id,
+      );
+      assert.equal(await b.get("odometerReadings", reading.id), null);
+      await assert.rejects(
+        a.update("odometerReadings", reading.id, { kilometers: 100 }),
+        /immutable/,
+      );
+      await assert.rejects(
+        a.delete("odometerReadings", reading.id),
+        /immutable/,
+      );
+      await assert.rejects(
+        pool.query(
+          "update odometer_readings set kilometers = 10 where id = $1",
+          [reading.id],
+        ),
+        /immutable/,
+      );
+      await assert.rejects(
+        pool.query("delete from odometer_readings where id = $1", [reading.id]),
+        /immutable/,
+      );
+      const correction = await a.correctOdometerReading({
+        readingId: reading.id,
+        kilometers: 12,
+        recordedAt: "2025-01-01T00:00:00Z",
+        reason: "Corrected initial entry",
+      });
+      assert.equal(correction.correction_of_id, reading.id);
+      assert.equal(correction.correction_reason, "Corrected initial entry");
+      assert.deepEqual(
+        (await a.odometerHistory(bike.id)).map((item) => item.id),
+        [reading.id, correction.id],
+      );
+      assert.equal(await a.delete("motorcycles", bike.id), false);
+      assert.equal(
+        await b.correctOdometerReading({
+          readingId: reading.id,
+          kilometers: 20,
+          recordedAt: "2025-01-01T00:00:00Z",
+          reason: "Not owner",
+        }),
+        null,
+      );
+      await assert.rejects(
+        a.correctOdometerReading({
+          readingId: reading.id,
+          kilometers: 20,
+          recordedAt: "2025-01-01T00:00:00Z",
+          reason: " ",
+        }),
+      );
       await assert.rejects(
         a.create("motorcycles", { name: " ", ownerId: ids[1] }),
       );
@@ -143,11 +193,6 @@ test(
       );
       await assert.rejects(
         b.create("parts", { name: "X", repairId: repair.id }),
-      );
-      await assert.rejects(
-        a.update("odometerReadings", fixtures[1][1].id, {
-          motorcycleId: bikeB.id,
-        }),
       );
       await assert.rejects(b.update("motorcycles", bikeB.id, { name: "" }));
       await assert.rejects(b.update("motorcycles", "invalid", { name: "X" }));

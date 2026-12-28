@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import {
   CanActivate,
+  BadRequestException,
   Controller,
   ExecutionContext,
   Get,
@@ -22,16 +23,28 @@ import {
   GqlExecutionContext,
   GraphQLModule,
   ID,
+  Int,
   InputType,
   Mutation,
   ObjectType,
   Query,
   Resolver,
 } from "@nestjs/graphql";
-import { IsString, Length, Matches } from "class-validator";
+import {
+  IsDateString,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+} from "class-validator";
 import DataLoader from "dataloader";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { GraphQLFormattedError } from "graphql";
+import { GraphQLError, type GraphQLFormattedError } from "graphql";
 import type { Request } from "express";
 import pg from "pg";
 import { forPrincipal, type Principal } from "./db/store.js";
@@ -122,19 +135,115 @@ export class AuthGuard implements CanActivate {
 export class MotorcyclesService {
   constructor(private readonly database: Database) {}
 
-  list(principal: Principal) {
-    return forPrincipal(this.database.db, principal).list("motorcycles");
+  list(principal: Principal, includeArchived = false) {
+    return forPrincipal(this.database.db, principal)
+      .listMotorcycles(includeArchived)
+      .then((records) => records.map(motorcycleResult));
   }
 
   get(principal: Principal, id: string) {
-    return forPrincipal(this.database.db, principal).get("motorcycles", id);
+    return forPrincipal(this.database.db, principal)
+      .get("motorcycles", id)
+      .then((record) => (record ? motorcycleResult(record) : null));
   }
 
-  create(principal: Principal, name: string) {
-    return forPrincipal(this.database.db, principal).create("motorcycles", {
-      name,
-    });
+  async create(principal: Principal, name: string, vin?: string | null) {
+    const record = await forPrincipal(this.database.db, principal).create(
+      "motorcycles",
+      { name, vin },
+    );
+    return motorcycleResult(record);
   }
+
+  async update(principal: Principal, id: string, input: UpdateMotorcycleInput) {
+    if (!input || Object.values(input).every((value) => value === undefined)) {
+      throw new BadRequestException();
+    }
+    const record = await forPrincipal(this.database.db, principal).update(
+      "motorcycles",
+      id,
+      input,
+    );
+    return record ? motorcycleResult(record) : null;
+  }
+
+  async archive(principal: Principal, id: string) {
+    const record = await forPrincipal(
+      this.database.db,
+      principal,
+    ).archiveMotorcycle(id, true);
+    return record ? motorcycleResult(record) : null;
+  }
+
+  async restore(principal: Principal, id: string) {
+    const record = await forPrincipal(
+      this.database.db,
+      principal,
+    ).archiveMotorcycle(id, false);
+    return record ? motorcycleResult(record) : null;
+  }
+
+  delete(principal: Principal, id: string) {
+    return forPrincipal(this.database.db, principal).delete("motorcycles", id);
+  }
+}
+
+@Injectable()
+export class OdometerService {
+  constructor(private readonly database: Database) {}
+
+  async history(principal: Principal, motorcycleId: string) {
+    const readings = await forPrincipal(
+      this.database.db,
+      principal,
+    ).odometerHistory(motorcycleId);
+    return readings.map(odometerResult);
+  }
+
+  async add(principal: Principal, input: CreateOdometerReadingInput) {
+    const reading = await forPrincipal(
+      this.database.db,
+      principal,
+    ).addOdometerReading(input);
+    return reading ? odometerResult(reading) : null;
+  }
+
+  async correct(principal: Principal, input: CorrectOdometerReadingInput) {
+    const reading = await forPrincipal(
+      this.database.db,
+      principal,
+    ).correctOdometerReading({
+      readingId: input.readingId,
+      kilometers: input.kilometers,
+      recordedAt: input.recordedAt,
+      reason: input.reason,
+    });
+    return reading ? odometerResult(reading) : null;
+  }
+}
+
+function motorcycleResult(record: Record<string, unknown>) {
+  const archivedAt = record.archived_at;
+  return {
+    id: record.id,
+    name: record.name,
+    vin: record.vin,
+    archivedAt:
+      archivedAt instanceof Date ? archivedAt.toISOString() : archivedAt,
+  };
+}
+
+function odometerResult(record: Record<string, unknown>) {
+  const recordedAt = record.recorded_at;
+  return {
+    id: record.id,
+    motorcycleId: record.motorcycle_id,
+    kilometers: record.kilometers,
+    recordedAt:
+      recordedAt instanceof Date ? recordedAt.toISOString() : recordedAt,
+    correctionOfId: record.correction_of_id,
+    correctionReason: record.correction_reason,
+  };
 }
 
 @ObjectType()
@@ -144,6 +253,12 @@ class Motorcycle {
 
   @Field()
   name!: string;
+
+  @Field(() => String, { nullable: true })
+  vin!: string | null;
+
+  @Field(() => String, { nullable: true })
+  archivedAt!: string | null;
 }
 
 @InputType()
@@ -153,6 +268,91 @@ class CreateMotorcycleInput {
   @Length(1, 255)
   @Matches(/\S/)
   name!: string;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(1, 255)
+  @Matches(/\S/)
+  vin?: string | null;
+}
+
+@InputType()
+export class UpdateMotorcycleInput {
+  @Field(() => String, { nullable: true })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Length(1, 255)
+  @Matches(/\S/)
+  name?: string;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(1, 255)
+  @Matches(/\S/)
+  vin?: string | null;
+}
+
+@ObjectType()
+class OdometerReading {
+  @Field(() => ID)
+  id!: string;
+
+  @Field(() => ID)
+  motorcycleId!: string;
+
+  @Field(() => Int)
+  kilometers!: number;
+
+  @Field(() => String)
+  recordedAt!: string;
+
+  @Field(() => ID, { nullable: true })
+  correctionOfId!: string | null;
+
+  @Field(() => String, { nullable: true })
+  correctionReason!: string | null;
+}
+
+@InputType()
+export class CreateOdometerReadingInput {
+  @Field(() => ID)
+  @IsUUID()
+  motorcycleId!: string;
+
+  @Field(() => Int)
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  kilometers!: number;
+
+  @Field(() => String)
+  @IsDateString()
+  recordedAt!: string;
+}
+
+@InputType()
+export class CorrectOdometerReadingInput {
+  @Field(() => ID)
+  @IsUUID()
+  readingId!: string;
+
+  @Field(() => Int)
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  kilometers!: number;
+
+  @Field(() => String)
+  @IsDateString()
+  recordedAt!: string;
+
+  @Field()
+  @IsString()
+  @Length(1, 1000)
+  @Matches(/\S/)
+  reason!: string;
 }
 
 @Resolver(() => Motorcycle)
@@ -160,8 +360,12 @@ class MotorcyclesResolver {
   constructor(private readonly motorcycles: MotorcyclesService) {}
 
   @Query(() => [Motorcycle])
-  motorcyclesList(@Context() context: ApiContext) {
-    return this.motorcycles.list(context.principal!);
+  motorcyclesList(
+    @Args("includeArchived", { type: () => Boolean, nullable: true })
+    includeArchived: boolean | undefined,
+    @Context() context: ApiContext,
+  ) {
+    return this.motorcycles.list(context.principal!, includeArchived ?? false);
   }
 
   @Query(() => Motorcycle, { nullable: true })
@@ -183,7 +387,75 @@ class MotorcyclesResolver {
     @Args("input") input: CreateMotorcycleInput,
     @Context() context: ApiContext,
   ) {
-    return this.motorcycles.create(context.principal!, input.name);
+    return this.motorcycles.create(context.principal!, input.name, input.vin);
+  }
+
+  @Mutation(() => Motorcycle, { nullable: true })
+  updateMotorcycle(
+    @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Args("input") input: UpdateMotorcycleInput,
+    @Context() context: ApiContext,
+  ) {
+    if (Object.values(input).every((value) => value === undefined)) {
+      throw new GraphQLError("Invalid request", {
+        extensions: { code: "BAD_USER_INPUT" },
+      });
+    }
+    return this.motorcycles.update(context.principal!, id, input);
+  }
+
+  @Mutation(() => Motorcycle, { nullable: true })
+  archiveMotorcycle(
+    @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.motorcycles.archive(context.principal!, id);
+  }
+
+  @Mutation(() => Motorcycle, { nullable: true })
+  restoreMotorcycle(
+    @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.motorcycles.restore(context.principal!, id);
+  }
+
+  @Mutation(() => Boolean)
+  deleteMotorcycle(
+    @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.motorcycles.delete(context.principal!, id);
+  }
+}
+
+@Resolver(() => OdometerReading)
+class OdometerResolver {
+  constructor(private readonly odometer: OdometerService) {}
+
+  @Query(() => [OdometerReading])
+  odometerReadings(
+    @Args("motorcycleId", { type: () => ID }, new ParseUUIDPipe())
+    motorcycleId: string,
+    @Context() context: ApiContext,
+  ) {
+    return this.odometer.history(context.principal!, motorcycleId);
+  }
+
+  @Mutation(() => OdometerReading, { nullable: true })
+  addOdometerReading(
+    @Args("input") input: CreateOdometerReadingInput,
+    @Context() context: ApiContext,
+  ) {
+    return this.odometer.add(context.principal!, input);
+  }
+
+  @Mutation(() => OdometerReading, { nullable: true })
+  correctOdometerReading(
+    @Args("input") input: CorrectOdometerReadingInput,
+    @Context() context: ApiContext,
+  ) {
+    return this.odometer.correct(context.principal!, input);
   }
 }
 
@@ -267,7 +539,9 @@ export function formatError(
     Database,
     AuthService,
     MotorcyclesService,
+    OdometerService,
     MotorcyclesResolver,
+    OdometerResolver,
     { provide: APP_GUARD, useClass: AuthGuard },
     {
       provide: APP_PIPE,

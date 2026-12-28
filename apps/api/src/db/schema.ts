@@ -39,6 +39,7 @@ export const motorcycles = pgTable(
     ...owned(),
     name: text("name").notNull(),
     vin: text("vin"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
   (t) => [
     unique().on(t.ownerId, t.id),
@@ -53,13 +54,24 @@ export const odometerReadings = pgTable(
     motorcycleId: uuid("motorcycle_id").notNull(),
     kilometers: integer("kilometers").notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    correctionOfId: uuid("correction_of_id"),
+    correctionReason: text("correction_reason"),
   },
   (t) => [
     foreignKey({
       columns: [t.ownerId, t.motorcycleId],
       foreignColumns: [motorcycles.ownerId, motorcycles.id],
     }).onDelete("cascade"),
+    unique().on(t.ownerId, t.motorcycleId, t.id),
+    foreignKey({
+      columns: [t.ownerId, t.motorcycleId, t.correctionOfId],
+      foreignColumns: [t.ownerId, t.motorcycleId, t.id],
+    }),
     check("odometer_kilometers_nonnegative", sql`${t.kilometers} >= 0`),
+    check(
+      "odometer_correction_reason_consistency",
+      sql`(${t.correctionOfId} is null and ${t.correctionReason} is null) or (${t.correctionOfId} is not null and length(trim(${t.correctionReason})) > 0)`,
+    ),
   ],
 );
 

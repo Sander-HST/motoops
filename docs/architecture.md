@@ -26,7 +26,7 @@ Accepted decisions guide implementation; neither an accepted ADR nor a PR review
 - **Status:** Accepted.
 - **Context:** The web client needs a typed API for maintenance workflows.
 - **Decision:** Use NestJS with code-first GraphQL. Resolvers translate validated input and authenticated context into application-service calls; domain rules and authorization remain in services. Define explicit public operations and consistent errors without leaking sensitive details.
-- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. The initial API provides motorcycle operations and a request-local loader.
+- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. Motorcycle archive preserves related history, and odometer corrections are append-only audit records.
 
 ### ADR 002: PostgreSQL and Drizzle
 
