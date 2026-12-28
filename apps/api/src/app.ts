@@ -8,11 +8,12 @@ import {
   Module,
   OnApplicationShutdown,
   ParseUUIDPipe,
+  SetMetadata,
   ServiceUnavailableException,
   UnauthorizedException,
   ValidationPipe,
 } from "@nestjs/common";
-import { APP_GUARD, APP_PIPE } from "@nestjs/core";
+import { APP_GUARD, APP_PIPE, Reflector } from "@nestjs/core";
 import { ApolloDriver, type ApolloDriverConfig } from "@nestjs/apollo";
 import {
   Args,
@@ -42,6 +43,8 @@ type ApiContext = {
   motorcycleLoader?: DataLoader<string, MotorcycleRow | null>;
 };
 
+const Public = () => SetMetadata("public", true);
+
 export function validateAuthConfig(env: NodeJS.ProcessEnv) {
   if (env.AUTH_MODE && env.AUTH_MODE !== "mock") {
     throw new Error("Unsupported AUTH_MODE");
@@ -53,7 +56,10 @@ export function validateAuthConfig(env: NodeJS.ProcessEnv) {
 
 @Injectable()
 export class Database implements OnApplicationShutdown {
-  readonly pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  readonly pool = new pg.Pool({
+    connectionString: process.env.DATABASE_URL,
+    connectionTimeoutMillis: 2000,
+  });
   readonly db = drizzle(this.pool);
 
   async onApplicationShutdown() {
@@ -88,10 +94,23 @@ export class AuthService {
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(execution: ExecutionContext) {
-    if (execution.getType<string>() !== "graphql") return true;
+    if (
+      this.reflector.getAllAndOverride<boolean>("public", [
+        execution.getHandler(),
+        execution.getClass(),
+      ])
+    ) {
+      return true;
+    }
+    if (execution.getType<string>() !== "graphql") {
+      throw new UnauthorizedException();
+    }
     const context =
       GqlExecutionContext.create(execution).getContext<ApiContext>();
     context.principal ??= await this.auth.authenticate(context.req);
@@ -173,11 +192,13 @@ class HealthController {
   constructor(private readonly database: Database) {}
 
   @Get("health")
+  @Public()
   health() {
     return { status: "ok" };
   }
 
   @Get("ready")
+  @Public()
   async ready() {
     try {
       await this.database.pool.query("select 1");
