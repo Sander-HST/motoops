@@ -32,7 +32,8 @@ corepack pnpm test
 corepack pnpm build
 ```
 
-Run `corepack pnpm format` to format files. Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
+Run `corepack pnpm format` to format files. The API has a database layer but no server or authentication yet.
+Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
 
 The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `apps/api` and `packages/contracts` remain empty TypeScript skeletons, and `infrastructure` is reserved for future infrastructure code.
 
@@ -51,6 +52,31 @@ docker compose down
 
 PostgreSQL is bound to localhost and its data persists in the `postgres_data` Docker volume. `docker compose down -v` also deletes that data. Changing the password in `.env` does not update an already initialized database volume. Do not commit `.env` or use production credentials locally.
 
+### Database migrations, fixtures, and tests
+
+The following commands use the local Compose database and create a **separate, dedicated test database**. Run `createdb` only once. Never point either URL at production or a database containing real user data; the integration test applies migrations and creates and deletes synthetic records.
+
+```sh
+set -a
+. ./.env
+set +a
+export PGPASSWORD="$POSTGRES_PASSWORD"
+export DATABASE_URL="postgresql://${POSTGRES_USER}@127.0.0.1:5432/${POSTGRES_DB}"
+docker compose exec postgres createdb -U "$POSTGRES_USER" torque_tend_test
+export TEST_DATABASE_URL="postgresql://${POSTGRES_USER}@127.0.0.1:5432/torque_tend_test"
+corepack pnpm --filter @torque-tend/api db:migrate
+NODE_ENV=development corepack pnpm --filter @torque-tend/api db:seed
+corepack pnpm test
+```
+
+The seed is optional, synthetic, repeatable, and explicitly requires development mode. After changing Drizzle models, run `corepack pnpm --filter @torque-tend/api db:generate` and review and commit the generated migration and metadata. `db:migrate` applies committed migrations; it does not seed. The database integration test applies migrations to `TEST_DATABASE_URL` and is skipped when that variable is absent. CI supplies a disposable PostgreSQL instance so it runs there.
+
+The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory; revisit the override when upstream updates that dependency.
+
+The models include user-owned motorcycles, odometer readings, maintenance templates and events, repairs, suppliers, and parts, with creation and update timestamps. Owner-qualified foreign keys reject cross-user relationships; deleting a referenced template, supplier, or repair requires removing its references first. User deletion cascades to owned data.
+
+`forPrincipal` in `apps/api/src/db/store.ts` is an internal repository boundary: its caller must supply a **verified** `{ userId }` derived from authentication, never from request input. It validates inputs, assigns ownership itself, and scopes every CRUD query; missing records and other users' records have the same result. B02 must establish the verified identity and user provisioning and call shared services that use this boundary. Do not expose the database connection, unscoped SQL, or principal selection to clients; there is no PostgreSQL row-level security or implemented authentication. Database constraints reinforce relationship integrity, but they do not authorize direct SQL access.
+
 ### Existing local database after the rename
 
 The previous default database and user were both `motoops`. To retain an existing database, keep its original `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` and use the original Compose project name and volume configuration. Compose normally derives the project name from the directory, so renaming the directory can otherwise select a different volume. Stop the old service first, then use `docker compose -p <original-project-name> up -d` (and the same `-p` value for subsequent commands). Inspect `docker volume ls` if needed to identify the original project and its `postgres_data` volume. The new defaults do not rename a database or user in an initialized volume.
@@ -59,7 +85,7 @@ To initialize a fresh database instead, use the new `.env.example` values and a 
 
 ## Continuous integration
 
-Pull requests and pushes to `main` run the CI workflow with the pinned Node and pnpm versions and a frozen lockfile. It caches the pnpm store, runs the local checks above, audits all dependencies for high or critical vulnerabilities (`corepack pnpm audit --audit-level high`), and scans JavaScript and TypeScript with CodeQL. Audit and scanning require network access; CodeQL results appear in GitHub code scanning. Actions are pinned to commit SHAs and the workflow does not deploy or require AWS credentials. GitHub branch protection must be configured separately if these checks should be required for merging.
+Pull requests and pushes to `main` run the CI workflow with the pinned Node and pnpm versions, a frozen lockfile, and a disposable PostgreSQL service for integration tests. It caches the pnpm store, runs the local checks above, audits all dependencies for high or critical vulnerabilities (`corepack pnpm audit --audit-level high`), and scans JavaScript and TypeScript with CodeQL. Audit and scanning require network access; CodeQL results appear in GitHub code scanning. Actions are pinned to commit SHAs and the workflow does not deploy or require AWS credentials. GitHub branch protection must be configured separately if these checks should be required for merging.
 
 ## Project execution
 
@@ -70,8 +96,6 @@ Start with the foundation and architecture/cost decisions before implementation 
 See [AGENTS.md](AGENTS.md) for contribution, security, and approval rules.
 
 ## Architecture
-
-The web shell runs independently of the API; business functionality is not implemented. The following is the intended boundary, subject to the decisions below:
 
 ```text
 Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizzle --> PostgreSQL
@@ -84,7 +108,7 @@ Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizz
 
 Authentication establishes a verified principal at each external entry point. Application services authorize that principal and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
 
-Production authentication, authorization, database access, migrations, assistant tools, MCP, and deployment are **not implemented**. Each implementation must include validation and permission tests at its boundary and isolation tests using at least two users; the present smoke test does not establish these guarantees.
+Production authentication, application services, assistant tools, MCP, and deployment are **not implemented**. The internal database repository is principal-scoped but cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
 
 ## Architecture decision records
 
@@ -102,14 +126,14 @@ These records capture proposed direction, not permission to provision or deploy.
 - **Status:** Accepted.
 - **Context:** Durable relational data and reproducible schema changes are needed.
 - **Decision:** Use PostgreSQL with Drizzle models and versioned migrations. Repository queries and writes must enforce ownership, including related records; database constraints should reinforce integrity where applicable.
-- **Consequences:** Test migrations, constraints and user-scoped CRUD against a test database. Local Compose is optional and separate from production; there are no models or migrations yet.
+- **Consequences:** Test migrations, constraints and user-scoped CRUD against a test database. Local Compose is optional and separate from production. The internal repository requires a trusted principal; direct database access does not enforce authorization.
 
 ### ADR 003: Authentication and authorization boundary
 
 - **Status:** Accepted.
 - **Context:** Motorcycle and maintenance data is private to its owner.
 - **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; an identity provider and session implementation remain to be selected.
-- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. No authentication or isolation is implemented yet.
+- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. Authentication is not implemented yet; repository isolation depends on its caller providing a verified principal.
 
 ### ADR 004: Shared services for assistant and MCP
 

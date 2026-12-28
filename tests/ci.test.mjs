@@ -14,6 +14,8 @@ test("CI runs the workspace and security gates on pull requests", async () => {
   assert.match(workflow, / {2}contents: read\n/);
   assert.match(workflow, / {2}cancel-in-progress: true\n/);
   assert.match(workflow, / {10}cache: pnpm\n/);
+  assert.match(workflow, / {8}image: postgres:17\n/);
+  assert.match(workflow, / {6}TEST_DATABASE_URL: postgresql:\/\//);
   for (const job of ["quality", "codeql"]) {
     assert.match(
       workflow,
