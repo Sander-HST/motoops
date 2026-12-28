@@ -10,7 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "corepack pnpm -r --if-present typecheck",
-    "test": "node --test && corepack pnpm --filter @torque-tend/web test",
+    "test": "corepack pnpm --filter @torque-tend/api build && node --test --test-concurrency=1 && corepack pnpm --filter @torque-tend/web test",
     "build": "corepack pnpm -r --if-present build"
   },
   "devDependencies": {
