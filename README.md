@@ -17,7 +17,7 @@ The primary user is a private motorcycle owner, including riders who do their ow
 - pnpm monorepo, Docker Compose for local development
 - AWS infrastructure defined with Terraform and deployed through GitHub Actions
 
-All choices are proposals until architecture decision records are approved. Local development must work without AWS credentials and core functionality must work without an AI provider.
+These choices and the [architecture decisions](#architecture-decision-records) below are proposed pending owner approval. Local development must work without AWS credentials and core functionality must work without an AI provider.
 
 ## Local development
 
@@ -48,3 +48,61 @@ PostgreSQL is bound to localhost and its data persists in the `postgres_data` Do
 Work is organized into small, independently reviewable GitHub issues. Each issue should specify dependencies, exact scope, acceptance criteria, tests, and explicit exclusions. Agents work on dedicated branches and open PRs; they must never merge, run `terraform apply`, deploy to production, or modify live AWS resources without owner approval.
 
 Start with the foundation and architecture/cost decisions before implementation or provisioning. See GitHub Issues for the execution roadmap.
+
+See [AGENTS.md](AGENTS.md) for contribution, security, and approval rules.
+
+## Architecture
+
+The current repository is a workspace skeleton, not a running application. The following is the intended boundary, subject to the proposed decisions below:
+
+```text
+Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizzle --> PostgreSQL
+                               ^                         ^
+                               |                         |
+                    authenticated context       optional assistant / future MCP
+```
+
+`packages/contracts` is reserved for shared contracts, not server secrets or authorization logic. GraphQL resolvers and any assistant or MCP adapters are entry points to the same application services; they must not implement alternate business rules or access the database around those services. External MCP is future work, not an available endpoint.
+
+Authentication establishes a verified principal at each external entry point. Application services authorize that principal and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
+
+Production authentication, authorization, database access, migrations, assistant tools, MCP, and deployment are **not implemented**. Each implementation must include validation and permission tests at its boundary and isolation tests using at least two users; the present smoke test does not establish these guarantees.
+
+## Architecture decision records
+
+These records capture proposed direction, not permission to provision or deploy. The owner must approve or supersede them before they are treated as accepted decisions.
+
+### ADR 001: Code-first GraphQL API
+
+- **Status:** Proposed.
+- **Context:** The web client needs a typed API for maintenance workflows.
+- **Decision:** Use NestJS with code-first GraphQL. Resolvers translate validated input and authenticated context into application-service calls; domain rules and authorization remain in services. Define explicit public operations and consistent errors without leaking sensitive details.
+- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. Neither NestJS nor GraphQL is installed yet.
+
+### ADR 002: PostgreSQL and Drizzle
+
+- **Status:** Proposed.
+- **Context:** Durable relational data and reproducible schema changes are needed.
+- **Decision:** Use PostgreSQL with Drizzle models and versioned migrations. Repository queries and writes must enforce ownership, including related records; database constraints should reinforce integrity where applicable.
+- **Consequences:** Test migrations, constraints and user-scoped CRUD against a test database. Local Compose is optional and separate from production; there are no models or migrations yet.
+
+### ADR 003: Authentication and authorization boundary
+
+- **Status:** Proposed.
+- **Context:** Motorcycle and maintenance data is private to its owner.
+- **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; an identity provider and session implementation remain to be selected.
+- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. No authentication or isolation is implemented yet.
+
+### ADR 004: Shared services for assistant and MCP
+
+- **Status:** Proposed.
+- **Context:** An optional assistant and a future external MCP interface may offer the same operations as the UI.
+- **Decision:** Both use the same validated, authorized application services and principal as other callers. Expose only explicitly selected tools; require authorization for every call and user confirmation for mutations. No anonymous mutating tools. Core maintenance flows must work without AI.
+- **Consequences:** Test equivalent permissions, isolation, validation and mutation confirmation for each adapter. MCP transport, authorization and rate limiting require a separate design before exposure; neither adapter exists yet.
+
+### ADR 005: Development and deployment boundaries
+
+- **Status:** Proposed.
+- **Context:** Contributors need local development without access to live infrastructure or production data.
+- **Decision:** Keep local configuration and data separate from production, using local-only credentials and the optional localhost-bound Compose database. Plan AWS infrastructure with Terraform and deployments through GitHub Actions, subject to separate review of environment isolation, secrets, least privilege, approvals and rollback.
+- **Consequences:** No AWS resources, Terraform configuration or deployment workflows are provisioned by this decision. Never merge a PR, modify live AWS resources, run `terraform apply`, or deploy to production without explicit owner approval.
