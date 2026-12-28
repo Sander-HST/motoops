@@ -1,0 +1,84 @@
+# Local development
+
+[Back to README](../README.md)
+
+## Setup
+
+Use Node.js 24.22.1 (see `.nvmrc`) and Corepack. Corepack selects the pnpm version pinned in `package.json`:
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm lint
+corepack pnpm format:check
+corepack pnpm typecheck
+corepack pnpm test
+corepack pnpm build
+```
+
+Run `corepack pnpm format` to format files.
+Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
+
+The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `packages/contracts` is a TypeScript skeleton, and `infrastructure` is reserved for future infrastructure code.
+
+### Local API
+
+The API listens on `127.0.0.1:3000` (or `PORT`) and requires a migrated local PostgreSQL database for readiness and authenticated queries. From the repository root, set `DATABASE_URL` as in the database section below, then run:
+
+```sh
+corepack pnpm --filter @torque-tend/api build
+NODE_ENV=development AUTH_MODE=mock corepack pnpm --filter @torque-tend/api start
+```
+
+`GET /health` is public liveness; `GET /ready` is public and returns 503 when PostgreSQL is unavailable. `POST /graphql` provides `motorcyclesList`, `motorcycle(id: ID!)`, and `createMotorcycle(input: {name: String!})`. For local use only, send `x-dev-user: rider` (1–64 ASCII letters, digits, underscores or hyphens). The first request provisions a synthetic local user; a different header value represents a different user. **This header is not a credential**: never expose mock mode to untrusted clients or use real data. Mock authentication is enabled only with both settings above, and startup rejects it in any other `NODE_ENV`. Without it, GraphQL operations fail closed; production authentication is not implemented. Do not deploy this API until a real identity provider, verified credentials and deployment-specific network controls are implemented.
+
+GraphQL validation errors use `BAD_USER_INPUT`, missing or invalid authentication uses `UNAUTHENTICATED`, and unexpected errors use `INTERNAL_SERVER_ERROR` without internal details. Health endpoints are explicitly public; other HTTP handlers are denied by default. Generate the current schema to stdout with `corepack pnpm --filter @torque-tend/api schema` after building. Motorcycle lookups use a per-request, principal-bound DataLoader for deduplication; its batch function currently performs scoped individual lookups, not a bulk SQL query. Never share loaders across requests or users.
+
+For an existing clone, update the remote URL:
+
+```sh
+git remote set-url origin https://github.com/Sander-HST/torque-tend.git
+```
+
+For the local PostgreSQL service, copy `.env.example` to `.env`, set a local-only `POSTGRES_PASSWORD`, and run:
+
+```sh
+docker compose up -d
+docker compose down
+```
+
+PostgreSQL is bound to localhost and its data persists in the `postgres_data` Docker volume. `docker compose down -v` also deletes that data. Changing the password in `.env` does not update an already initialized database volume. Do not commit `.env` or use production credentials locally.
+
+### Database migrations, fixtures, and tests
+
+The following commands use the local Compose database and create a **separate, dedicated test database**. Run `createdb` only once. Never point either URL at production or a database containing real user data; the integration test applies migrations and creates and deletes synthetic records.
+
+```sh
+set -a
+. ./.env
+set +a
+export PGPASSWORD="$POSTGRES_PASSWORD"
+export DATABASE_URL="postgresql://${POSTGRES_USER}@127.0.0.1:5432/${POSTGRES_DB}"
+docker compose exec postgres createdb -U "$POSTGRES_USER" torque_tend_test
+export TEST_DATABASE_URL="postgresql://${POSTGRES_USER}@127.0.0.1:5432/torque_tend_test"
+corepack pnpm --filter @torque-tend/api db:migrate
+NODE_ENV=development corepack pnpm --filter @torque-tend/api db:seed
+corepack pnpm test
+```
+
+The seed is optional, synthetic, repeatable, and explicitly requires development mode. After changing Drizzle models, run `corepack pnpm --filter @torque-tend/api db:generate` and review and commit the generated migration and metadata. `db:migrate` applies committed migrations; it does not seed. The database integration test applies migrations to `TEST_DATABASE_URL` and is skipped when that variable is absent. CI supplies a disposable PostgreSQL instance so it runs there.
+
+The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory, and Apollo Server's `@graphql-tools/utils` to a patched version; revisit these overrides when upstream updates those dependencies.
+
+The models include user-owned motorcycles, odometer readings, maintenance templates and events, repairs, suppliers, and parts, with creation and update timestamps. Owner-qualified foreign keys reject cross-user relationships; deleting a referenced template, supplier, or repair requires removing its references first. User deletion cascades to owned data.
+
+`forPrincipal` in `apps/api/src/db/store.ts` is an internal repository boundary: its caller must supply a **verified** `{ userId }` derived from authentication, never from request input. It validates inputs, assigns ownership itself, and scopes every CRUD query; missing records and other users' records have the same result. The API provisions development mock users and passes their principal through the motorcycle service; production identity verification is not implemented. Do not expose the database connection, unscoped SQL, or principal selection to clients; there is no PostgreSQL row-level security. Database constraints reinforce relationship integrity, but they do not authorize direct SQL access.
+
+### Existing local database after the rename
+
+The previous default database and user were both `motoops`. To retain an existing database, keep its original `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` and use the original Compose project name and volume configuration. Compose normally derives the project name from the directory, so renaming the directory can otherwise select a different volume. Stop the old service first, then use `docker compose -p <original-project-name> up -d` (and the same `-p` value for subsequent commands). Inspect `docker volume ls` if needed to identify the original project and its `postgres_data` volume. The new defaults do not rename a database or user in an initialized volume.
+
+To initialize a fresh database instead, use the new `.env.example` values and a local-only password, choose an unused Compose project name, verify that its `postgres_data` volume does not already exist with `docker volume ls`, then run `docker compose -p <unused-project-name> up -d`. Stop any other service using port 5432 first. Keep using that project name for subsequent Compose commands. Neither option deletes or migrates an existing volume.
+
+## Continuous integration
+
+Pull requests and pushes to `main` run the CI workflow with the pinned Node and pnpm versions, a frozen lockfile, and a disposable PostgreSQL service for integration tests. It caches the pnpm store, runs the local checks above, audits all dependencies for high or critical vulnerabilities (`corepack pnpm audit --audit-level high`), and scans JavaScript and TypeScript with CodeQL. Audit and scanning require network access; CodeQL results appear in GitHub code scanning. Actions are pinned to commit SHAs and the workflow does not deploy or require AWS credentials. GitHub branch protection must be configured separately if these checks should be required for merging.
