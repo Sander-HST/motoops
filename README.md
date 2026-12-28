@@ -32,7 +32,10 @@ corepack pnpm test
 corepack pnpm build
 ```
 
-Run `corepack pnpm format` to format files. The API has a database layer but no server or authentication yet; the web and contracts packages remain TypeScript skeletons. `infrastructure` is reserved for future infrastructure code.
+Run `corepack pnpm format` to format files. The API has a database layer but no server or authentication yet.
+Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
+
+The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `apps/api` and `packages/contracts` remain empty TypeScript skeletons, and `infrastructure` is reserved for future infrastructure code.
 
 For an existing clone, update the remote URL:
 
@@ -94,8 +97,6 @@ See [AGENTS.md](AGENTS.md) for contribution, security, and approval rules.
 
 ## Architecture
 
-The current repository is not a running application. The following is the intended boundary, subject to the decisions below:
-
 ```text
 Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizzle --> PostgreSQL
                                ^                         ^
@@ -147,3 +148,24 @@ These records capture proposed direction, not permission to provision or deploy.
 - **Context:** Contributors need local development without access to live infrastructure or production data.
 - **Decision:** Keep local configuration and data separate from production, using local-only credentials and the optional localhost-bound Compose database. Plan AWS infrastructure with Terraform and deployments through GitHub Actions, subject to separate review of environment isolation, secrets, least privilege, approvals and rollback.
 - **Consequences:** No AWS resources, Terraform configuration or deployment workflows are provisioned by this decision. Never merge a PR, modify live AWS resources, run `terraform apply`, or deploy to production without explicit owner approval.
+
+### ADR 006: AWS hosting, region, cost and operations
+
+- **Status:** Proposed; explicit owner approval is required before provisioning.
+- **Context:** The product needs an EU-hosted path for its NestJS API and PostgreSQL data, with a known low-traffic starting cost and a safe route to scale. The application and infrastructure are not implemented yet; this proposal depends on the F02 contracts being available.
+- **Decision (proposed):**
+  - Use Europe (Ireland), `eu-west-1`, as the initial region because it is in the EU and provides the required AWS services. Confirm the users' data-residency needs and service availability before selecting it. Keep application data, logs and backups in-region by default; a region choice alone does not establish regulatory compliance.
+  - For the first AWS deployment, run the API as an ECS Fargate service behind an Application Load Balancer (ALB), and use Amazon RDS for PostgreSQL. Start with one Linux/x86 0.25-vCPU, 1-GiB task and a Single-AZ `db.t4g.micro` PostgreSQL 17 database with 20 GiB of gp3 storage. Keep the database private and allow connections only from the API service. Do not add a NAT Gateway unless a demonstrated need justifies its recurring cost.
+  - Treat the following as a planning estimate, not a quote: approximately **€55–€90 per month** for a continuously running low-traffic environment (730 hours/month), before tax, material data transfer, optional NAT Gateway, Multi-AZ, cross-region copies or unusual log volume. The estimate assumes one Fargate task at the selected CPU/memory and Linux/x86 settings; one ALB running continuously with minimal capacity-unit usage (base hourly charge about €19.42/month); one on-demand Single-AZ `db.t4g.micro` PostgreSQL 17 instance running continuously; 20 GiB gp3 database storage; and at most 1 GiB of CloudWatch log ingestion/month with 30-day retention. It excludes commitments/discounts and assumes no NAT Gateway. Instance availability, region rates, usage and AWS prices change; reproduce these inputs in the AWS Pricing Calculator for `eu-west-1` before approval.
+  - Set an initial non-production monthly AWS Budget of **€100** (or equivalent account billing currency), with notifications at 75% actual spend and 90% forecast spend. Treat notifications as alerts, not a spending cap: billing and notification delays can allow additional charges. Give production its own budget after the owner approves its capacity, availability and recovery requirements.
+  - Compare alternatives before implementation:
+    - **AWS App Runner** can run the container with managed HTTPS and autoscaling without an ALB, reducing infrastructure operations. Its provisioned container minimum is still billable, and private database connectivity needs a VPC connector; validate its real monthly cost and network path against Fargate before replacing the proposed baseline.
+    - **AWS Lambda with API Gateway HTTP API** can reduce idle application compute and scale per request, but the NestJS/GraphQL runtime, cold starts and PostgreSQL connection management add design and test work. A VPC-connected function may need RDS Proxy or another connection strategy. Revisit it if measured idle compute dominates cost.
+    - **Aurora Serverless v2** offers a managed PostgreSQL-compatible scaling option, but capacity, storage and I/O charges still apply, and its minimum/auto-pause behavior must be checked for the selected engine version. It is not assumed to be cheaper than a small RDS instance. Self-managed PostgreSQL on containers or EC2 is not selected because it shifts patching, failover and backup duties to the team.
+  - Do not assume the AWS Free Tier makes a 24/7 environment free. New-account credits and free offers depend on account eligibility, plan and time window; older accounts can have different terms. Treat any credits as temporary and verify current limits before use.
+  - Initially keep one API task and scale it manually after load testing; configure a maximum of two tasks if CPU-based scaling is enabled. The ALB remains a fixed hourly cost while running. Scale the database vertically first; evaluate Multi-AZ only when availability requirements and its additional instance cost are approved.
+  - Use CloudWatch metrics and alarms for API 5xx/latency, healthy targets, task CPU/memory, and database CPU, connections and free storage. Keep application logs for 30 days initially and alert on the AWS Budget. Review log ingestion, retention and data transfer costs as usage grows.
+  - Enable encrypted RDS automated backups with seven-day retention in non-production and point-in-time recovery. Take a manual snapshot before schema changes and test a restore at least quarterly. Propose a production recovery target of **RPO ≤24 hours** and **RTO ≤8 hours**, with retention and any cross-region backup to be explicitly approved based on the final requirements and cost.
+- **Consequences:** The Fargate/ALB/RDS baseline is straightforward for the existing container and PostgreSQL direction but has always-on fixed costs, and one task plus Single-AZ RDS is not highly available. ALB, database, network, backup, logging and data-transfer charges must be reviewed together. AWS Budgets are not hard limits. No infrastructure is provisioned by this ADR.
+- **Approval gate:** Before creating any AWS resource or enabling deployment, the owner must explicitly approve the region and residency assumptions, a dated Pricing Calculator estimate, monthly budgets and alerts, availability/scaling limits, backup retention and recovery targets, and security/IAM design. A proposed ADR, issue or PR review is not that approval. Until then, do not provision resources, deploy to production, or run `terraform apply`.
+- **Pricing and service references:** [AWS Regions](https://docs.aws.amazon.com/global-infrastructure/latest/regions/aws-regions.html), [ECS/Fargate pricing](https://aws.amazon.com/ecs/pricing/), [ALB pricing](https://aws.amazon.com/elasticloadbalancing/pricing/), [RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing/), [App Runner pricing](https://aws.amazon.com/apprunner/pricing/), [Lambda pricing](https://aws.amazon.com/lambda/pricing/), [RDS automated backups](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html), [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html), and [AWS Free Tier](https://aws.amazon.com/free/).
