@@ -1,3 +1,4 @@
+import process from "node:process";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { forPrincipal } from "../src/db/store.ts";
@@ -15,8 +16,17 @@ try {
     ["local-fixture:sample-rider"],
   );
   const store = forPrincipal(drizzle(pool), { userId: rows[0].id });
-  if (!(await store.list("motorcycles")).some((bike) => bike.name === "Sample motorcycle")) {
-    const bike = await store.create("motorcycles", { name: "Sample motorcycle" });
+  let bike = (await store.list("motorcycles")).find(
+    (item) => item.name === "Sample motorcycle",
+  );
+  if (!bike) {
+    bike = await store.create("motorcycles", { name: "Sample motorcycle" });
+  }
+  if (
+    !(await store.list("odometerReadings")).some(
+      (item) => item.motorcycle_id === bike.id,
+    )
+  ) {
     await store.create("odometerReadings", {
       motorcycleId: bike.id,
       kilometers: 12000,

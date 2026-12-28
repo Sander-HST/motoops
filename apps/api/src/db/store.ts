@@ -12,7 +12,10 @@ const instant = z.iso.datetime({ offset: true });
 const entities = {
   motorcycles: {
     table: "motorcycles",
-    fields: { name, vin: z.string().trim().min(1).max(255).nullable().optional() },
+    fields: {
+      name,
+      vin: z.string().trim().min(1).max(255).nullable().optional(),
+    },
     columns: { name: "name", vin: "vin" },
   },
   odometerReadings: {
@@ -105,7 +108,9 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
     const def = definition(entity);
     const schema = z.strictObject(def.fields);
     const parsed = (update ? schema.partial() : schema).parse(input);
-    const entries = Object.entries(parsed).filter(([, value]) => value !== undefined);
+    const entries = Object.entries(parsed).filter(
+      ([, value]) => value !== undefined,
+    );
     if (update && entries.length === 0) throw new Error("Empty update");
     const columns: Record<string, string> = def.columns;
     return entries.map(([key, value]) => ({
@@ -150,7 +155,10 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
       const entries = values(entity, input, true);
       const result = await db.execute(sql`
         update ${sql.identifier(def.table)}
-        set ${sql.join(entries.map((e) => sql`${e.column} = ${e.value}`), sql`, `)},
+        set ${sql.join(
+          entries.map((e) => sql`${e.column} = ${e.value}`),
+          sql`, `,
+        )},
             updated_at = now()
         where owner_id = ${ownerId} and id = ${parsedId}
         returning *

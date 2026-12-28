@@ -98,7 +98,10 @@ export const maintenanceEvents = pgTable(
       columns: [t.ownerId, t.templateId],
       foreignColumns: [maintenanceTemplates.ownerId, maintenanceTemplates.id],
     }),
-    check("events_description_nonempty", sql`length(trim(${t.description})) > 0`),
+    check(
+      "events_description_nonempty",
+      sql`length(trim(${t.description})) > 0`,
+    ),
     check("events_kilometers_nonnegative", sql`${t.kilometers} >= 0`),
   ],
 );
@@ -117,7 +120,10 @@ export const repairs = pgTable(
       columns: [t.ownerId, t.motorcycleId],
       foreignColumns: [motorcycles.ownerId, motorcycles.id],
     }).onDelete("cascade"),
-    check("repairs_description_nonempty", sql`length(trim(${t.description})) > 0`),
+    check(
+      "repairs_description_nonempty",
+      sql`length(trim(${t.description})) > 0`,
+    ),
     check("repairs_status_valid", sql`${t.status} in ('open', 'completed')`),
   ],
 );
