@@ -32,7 +32,9 @@ corepack pnpm test
 corepack pnpm build
 ```
 
-Run `corepack pnpm format` to format files. `apps/web`, `apps/api`, and `packages/contracts` are empty TypeScript workspace skeletons; they do not yet run servers or implement authentication, data access, or business features. `infrastructure` is reserved for future infrastructure code.
+Run `corepack pnpm format` to format files. Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
+
+The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `apps/api` and `packages/contracts` remain empty TypeScript skeletons, and `infrastructure` is reserved for future infrastructure code.
 
 For an existing clone, update the remote URL:
 
@@ -69,7 +71,7 @@ See [AGENTS.md](AGENTS.md) for contribution, security, and approval rules.
 
 ## Architecture
 
-The current repository is a workspace skeleton, not a running application. The following is the intended boundary, subject to the proposed decisions below:
+The web shell runs independently of the API; business functionality is not implemented. The following is the intended boundary, subject to the decisions below:
 
 ```text
 Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizzle --> PostgreSQL
