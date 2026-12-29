@@ -5,9 +5,8 @@ import { fileURLToPath, URL } from "node:url";
 import { test } from "node:test";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
 import {
-  adaptDrizzleDatabase,
+  createConfiguredDatabase,
   normalizeTimestamp,
 } from "../dist/db/adapter.js";
 import { runMigrations } from "../dist/db/migration.js";
@@ -19,8 +18,12 @@ test(
   "migrations, validation and tenant isolation",
   { skip: !url && "Set TEST_DATABASE_URL to a dedicated test database" },
   async () => {
+    const configured = createConfiguredDatabase({
+      DB_MODE: "tcp",
+      DATABASE_URL: url,
+    });
     const pool = new pg.Pool({ connectionString: url });
-    const db = drizzle(pool);
+    const db = configured.db;
     const ids = [];
     try {
       const migrationsFolder = fileURLToPath(
@@ -38,7 +41,7 @@ test(
 
       assert.throws(() => forPrincipal(db, {}));
       assert.throws(() => forPrincipal(db, { userId: "invalid" }));
-      const repository = adaptDrizzleDatabase(db);
+      const repository = configured.adapter;
       const a = forPrincipal(repository, { userId: ids[0] });
       const b = forPrincipal(repository, { userId: ids[1] });
       const hostile = "'; select 'not sql";
@@ -47,7 +50,7 @@ test(
           ${"9007199254740993"}::bigint as bigint_value,
           ${"2025-01-01T12:00:00+02:00"}::timestamptz as timestamp_value,
           ${ids[0]}::uuid as uuid_value,
-          ${JSON.stringify({ text: hostile })}::jsonb as json_value,
+          ${`{"text":${JSON.stringify(hostile)},"large":9007199254740993,"decimal":1.234567890123456789}`}::jsonb as json_value,
           array['a', 'b']::text[] as array_value,
           null::text as null_value
       `);
@@ -58,7 +61,11 @@ test(
         "2025-01-01T10:00:00.000Z",
       );
       assert.equal(values.rows[0].uuid_value, ids[0]);
-      assert.deepEqual(values.rows[0].json_value, { text: hostile });
+      assert.deepEqual(values.rows[0].json_value, {
+        text: hostile,
+        large: "9007199254740993",
+        decimal: "1.234567890123456789",
+      });
       assert.deepEqual(values.rows[0].array_value, ["a", "b"]);
       assert.equal(values.rows[0].null_value, null);
       const bike = await a.create("motorcycles", { name: "Bike A" });
@@ -306,6 +313,7 @@ test(
       if (ids.length)
         await pool.query("delete from users where id = any($1::uuid[])", [ids]);
       await pool.end();
+      await configured.close();
     }
   },
 );

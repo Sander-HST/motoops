@@ -162,7 +162,10 @@ test("Data API results normalize exact numeric values, dates, JSON, nulls and ar
         { stringValue: "2025-01-01T10:00:00.000Z" },
         { isNull: true },
         { stringValue: "a0b1c2d3-e4f5-4678-9012-abcdefabcdef" },
-        { stringValue: '{"nested":[1,true]}' },
+        {
+          stringValue:
+            '{ "nested" : [1, true], "large" : 9007199254740993, "decimal" : 1.234567890123456789 }',
+        },
         { arrayValue: { stringValues: ["a", "b"] } },
       ],
     ],
@@ -178,7 +181,11 @@ test("Data API results normalize exact numeric values, dates, JSON, nulls and ar
   );
   assert.equal(result.rows[0].optional, null);
   assert.equal(result.rows[0].id, "a0b1c2d3-e4f5-4678-9012-abcdefabcdef");
-  assert.deepEqual(result.rows[0].document, { nested: [1, true] });
+  assert.deepEqual(result.rows[0].document, {
+    nested: [1, true],
+    large: "9007199254740993",
+    decimal: "1.234567890123456789",
+  });
   assert.deepEqual(result.rows[0].tags, ["a", "b"]);
   assert.equal(calls[0].input.sql.includes("hostile"), false);
   assert.deepEqual(calls[0].input.parameters[0].value, {

@@ -120,6 +120,127 @@ function normalizeValue(value: unknown): unknown {
   );
 }
 
+function parseLosslessJson(input: string): unknown {
+  let position = 0;
+  const whitespace = /[ \t\n\r]+/y;
+  const number = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+  const skipWhitespace = () => {
+    whitespace.lastIndex = position;
+    const match = whitespace.exec(input);
+    if (match) position = whitespace.lastIndex;
+  };
+
+  const parseString = () => {
+    const start = position++;
+    while (position < input.length) {
+      if (input[position] === "\\") {
+        position += 2;
+      } else if (input[position++] === '"') {
+        return JSON.parse(input.slice(start, position)) as string;
+      }
+    }
+    throw new Error("Invalid JSON database value");
+  };
+
+  const parseValue = (): unknown => {
+    skipWhitespace();
+    const current = input[position];
+    if (current === '"') return parseString();
+    if (current === "{") {
+      position++;
+      skipWhitespace();
+      const object: Record<string, unknown> = {};
+      if (input[position] === "}") {
+        position++;
+        return object;
+      }
+      while (position < input.length) {
+        skipWhitespace();
+        if (input[position] !== '"') {
+          throw new Error("Invalid JSON database value");
+        }
+        const key = parseString();
+        skipWhitespace();
+        if (input[position++] !== ":") {
+          throw new Error("Invalid JSON database value");
+        }
+        const value = parseValue();
+        Object.defineProperty(object, key, {
+          configurable: true,
+          enumerable: true,
+          value,
+          writable: true,
+        });
+        skipWhitespace();
+        if (input[position] === "}") {
+          position++;
+          return object;
+        }
+        if (input[position++] !== ",") {
+          throw new Error("Invalid JSON database value");
+        }
+      }
+      throw new Error("Invalid JSON database value");
+    }
+    if (current === "[") {
+      position++;
+      skipWhitespace();
+      const array: unknown[] = [];
+      if (input[position] === "]") {
+        position++;
+        return array;
+      }
+      while (position < input.length) {
+        array.push(parseValue());
+        skipWhitespace();
+        if (input[position] === "]") {
+          position++;
+          return array;
+        }
+        if (input[position++] !== ",") {
+          throw new Error("Invalid JSON database value");
+        }
+      }
+      throw new Error("Invalid JSON database value");
+    }
+    if (current === "t" && input.slice(position, position + 4) === "true") {
+      position += 4;
+      return true;
+    }
+    if (current === "f" && input.slice(position, position + 5) === "false") {
+      position += 5;
+      return false;
+    }
+    if (current === "n" && input.slice(position, position + 4) === "null") {
+      position += 4;
+      return null;
+    }
+    number.lastIndex = position;
+    const match = number.exec(input);
+    if (match) {
+      position = number.lastIndex;
+      const token = match[0];
+      const parsed = Number(token);
+      return Number.isSafeInteger(parsed) && String(parsed) === token
+        ? parsed
+        : token;
+    }
+    throw new Error("Invalid JSON database value");
+  };
+
+  try {
+    const value = parseValue();
+    skipWhitespace();
+    if (position !== input.length) {
+      throw new Error("Invalid JSON database value");
+    }
+    return normalizeValue(value);
+  } catch {
+    throw new Error("Invalid JSON database value");
+  }
+}
+
 const timestampColumns = new Set([
   "created_at",
   "updated_at",
@@ -156,11 +277,7 @@ function normalizeColumnValue(
     return parsed;
   }
   if (typeof value === "string" && (type === "json" || type === "jsonb")) {
-    try {
-      return JSON.parse(value) as unknown;
-    } catch {
-      throw new Error("Invalid JSON database value");
-    }
+    return parseLosslessJson(value);
   }
   if (
     (typeof value === "string" || value instanceof Date) &&
@@ -283,6 +400,8 @@ export function createConfiguredDatabase(
 ): ConfiguredDatabase {
   const config = parseDatabaseConfig(env);
   if (config.mode === "tcp") {
+    pg.types.setTypeParser(114, "text", (value) => value);
+    pg.types.setTypeParser(3802, "text", (value) => value);
     const pool = new pg.Pool({
       connectionString: config.url,
       connectionTimeoutMillis: 2000,

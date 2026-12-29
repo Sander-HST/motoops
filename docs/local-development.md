@@ -75,6 +75,8 @@ The existing `db:migrate` command remains the local Drizzle Kit workflow. The co
 
 List queries retain their existing array result shape and accept optional `limit` and opaque `cursor` arguments. Every query is owner-scoped, uses deterministic keyset ordering and defaults to at most 100 records; limits outside 1–100 and malformed or wrong-shape cursors are rejected. Request the returned record's `cursor` field and pass the last row's value to continue. Adapter results are rejected, never truncated, above 60 KiB per row or 900 KiB per result to stay below Data API's 64 KiB row and 1 MiB response limits. The maintenance schedule internally walks bounded pages so its existing calculations do not omit later history.
 
+JSON/JSONB values use the same lossless parser for TCP and Data API results: safe integer literals remain numbers, while fractional, exponent-form, or unsafe integer literals remain strings to avoid JavaScript precision loss.
+
 The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory, and Apollo Server's `@graphql-tools/utils` to a patched version; revisit these overrides when upstream updates those dependencies.
 
 The models include user-owned motorcycles, odometer readings, maintenance templates and events, repairs, suppliers, and parts, with creation and update timestamps. Owner-qualified foreign keys reject cross-user relationships; deleting a referenced template, supplier, or repair requires removing its references first. User deletion cascades to owned data.
