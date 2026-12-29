@@ -41,6 +41,35 @@ test(
         name: "Service",
         intervalKm: 5000,
       });
+      await assert.rejects(
+        a.create("maintenanceTemplates", { name: "Missing interval" }),
+      );
+      await assert.rejects(
+        a.create("maintenanceTemplates", {
+          name: "Excessive calendar interval",
+          intervalMonths: 12001,
+        }),
+      );
+      assert.equal(
+        await a.update("maintenanceTemplates", template.id, {
+          intervalKm: null,
+          intervalMonths: null,
+        }),
+        null,
+      );
+      const { rows: legacyRows } = await pool.query(
+        `insert into maintenance_templates (owner_id, name)
+         values ($1, 'Legacy rule') returning id`,
+        [ids[0]],
+      );
+      const renamedLegacy = await a.update(
+        "maintenanceTemplates",
+        legacyRows[0].id,
+        { name: "Renamed legacy rule" },
+      );
+      assert.equal(renamedLegacy.name, "Renamed legacy rule");
+      assert.equal(renamedLegacy.interval_km, null);
+      assert.equal(renamedLegacy.interval_months, null);
       const repair = await a.create("repairs", {
         motorcycleId: bike.id,
         description: "Repair",

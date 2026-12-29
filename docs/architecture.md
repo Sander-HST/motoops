@@ -15,7 +15,7 @@ Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizz
 
 Authentication establishes a verified principal at each external entry point. Application services authorize that principal and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
 
-Production authentication, assistant tools, MCP, and deployment are **not implemented**. The initial motorcycle application service uses the principal-scoped database repository; the repository itself cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
+Production authentication, assistant tools, MCP, and deployment are **not implemented**. Motorcycle and maintenance application services use the principal-scoped database repository; the repository itself cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
 
 ## Architecture decision records
 
@@ -26,7 +26,7 @@ Accepted decisions guide implementation; neither an accepted ADR nor a PR review
 - **Status:** Accepted.
 - **Context:** The web client needs a typed API for maintenance workflows.
 - **Decision:** Use NestJS with code-first GraphQL. Resolvers translate validated input and authenticated context into application-service calls; domain rules and authorization remain in services. Define explicit public operations and consistent errors without leaking sensitive details.
-- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. Motorcycle archive preserves related history, and odometer corrections are append-only audit records.
+- **Consequences:** Schema generation, validation, authentication guards, request-scoped context and any loaders must be tested, including cross-user access and nested queries. Motorcycle archive preserves related history, and odometer corrections are append-only audit records. Maintenance rules, completion history and next-due calculations stay in the shared application service; see the [local API contract](local-development.md#local-api).
 
 ### ADR 002: PostgreSQL and Drizzle
 

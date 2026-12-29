@@ -7,6 +7,7 @@ const name = z.string().trim().min(1).max(255);
 const description = z.string().trim().min(1).max(5000);
 const kilometers = z.number().int().min(0).max(2147483647);
 const positiveInt = z.number().int().min(1).max(2147483647);
+const maxIntervalMonths = 12000;
 const instant = z.iso.datetime({ offset: true });
 
 const entities = {
@@ -32,7 +33,7 @@ const entities = {
     fields: {
       name,
       intervalKm: positiveInt.nullable().optional(),
-      intervalMonths: positiveInt.nullable().optional(),
+      intervalMonths: positiveInt.max(maxIntervalMonths).nullable().optional(),
     },
     columns: {
       name: "name",
@@ -108,6 +109,14 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
     const def = definition(entity);
     const schema = z.strictObject(def.fields);
     const parsed = (update ? schema.partial() : schema).parse(input);
+    if (
+      entity === "maintenanceTemplates" &&
+      !update &&
+      parsed.intervalKm == null &&
+      parsed.intervalMonths == null
+    ) {
+      throw new Error("Maintenance interval required");
+    }
     const entries = Object.entries(parsed).filter(
       ([, value]) => value !== undefined,
     );
@@ -170,6 +179,21 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
       const def = definition(entity);
       const parsedId = id.parse(recordId);
       const entries = values(entity, input, true);
+      const maintenancePatch =
+        entity === "maintenanceTemplates"
+          ? z
+              .strictObject(entities.maintenanceTemplates.fields)
+              .partial()
+              .parse(input)
+          : null;
+      const intervalKmAfter =
+        maintenancePatch?.intervalKm === undefined
+          ? sql`interval_km`
+          : sql`${maintenancePatch.intervalKm}::integer`;
+      const intervalMonthsAfter =
+        maintenancePatch?.intervalMonths === undefined
+          ? sql`interval_months`
+          : sql`${maintenancePatch.intervalMonths}::integer`;
       const result = await db.execute(sql`
         update ${sql.identifier(def.table)}
         set ${sql.join(
@@ -179,6 +203,15 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
             updated_at = now()
         where owner_id = ${ownerId} and id = ${parsedId}
           ${entity === "motorcycles" ? sql`and archived_at is null` : sql``}
+          ${
+            entity === "maintenanceTemplates"
+              ? sql`and (
+                ${intervalKmAfter} is not null
+                or ${intervalMonthsAfter} is not null
+                or (interval_km is null and interval_months is null)
+              )`
+              : sql``
+          }
         returning *
       `);
       return result.rows[0] ?? null;
@@ -198,7 +231,12 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
                 select 1 from odometer_readings
                 where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
               )`
-              : sql``
+              : entity === "maintenanceTemplates"
+                ? sql`and not exists (
+                  select 1 from maintenance_events
+                  where owner_id = ${ownerId} and template_id = ${parsedId}
+                )`
+                : sql``
           }
         returning id
       `);
@@ -224,6 +262,61 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
         order by recorded_at, created_at, id
       `);
       return result.rows;
+    },
+    async maintenanceHistory(motorcycleId: string) {
+      const parsedId = id.parse(motorcycleId);
+      const result = await db.execute(sql`
+        select * from maintenance_events
+        where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
+        order by performed_at, created_at, id
+      `);
+      return result.rows;
+    },
+    async addMaintenanceEvent(input: unknown) {
+      const parsed = z
+        .strictObject({
+          motorcycleId: id,
+          templateId: id.nullable().optional(),
+          description,
+          performedAt: instant,
+          kilometers: kilometers.nullable().optional(),
+        })
+        .parse(input);
+      const result = await db.execute(sql`
+        with active_motorcycle as (
+          select id from motorcycles
+          where owner_id = ${ownerId}
+            and id = ${parsed.motorcycleId}
+            and archived_at is null
+          for share
+        )
+        insert into maintenance_events
+          (owner_id, motorcycle_id, template_id, description, performed_at, kilometers)
+        select ${ownerId}, active_motorcycle.id, ${parsed.templateId ?? null},
+          ${parsed.description}, ${new Date(parsed.performedAt)},
+          ${parsed.kilometers ?? null}
+        from active_motorcycle
+        returning *
+      `);
+      return result.rows[0] ?? null;
+    },
+    async currentOdometer(motorcycleId: string, asOf: Date) {
+      const parsedId = id.parse(motorcycleId);
+      const parsedAsOf = z.date().parse(asOf);
+      const result = await db.execute(sql`
+        select reading.kilometers from odometer_readings reading
+        where reading.owner_id = ${ownerId}
+          and reading.motorcycle_id = ${parsedId}
+          and reading.recorded_at <= ${parsedAsOf}
+          and not exists (
+            select 1 from odometer_readings correction
+            where correction.owner_id = ${ownerId}
+              and correction.correction_of_id = reading.id
+          )
+        order by reading.recorded_at desc, reading.created_at desc, reading.id desc
+        limit 1
+      `);
+      return (result.rows[0]?.kilometers as number | null | undefined) ?? null;
     },
     async addOdometerReading(input: unknown) {
       const parsed = z
