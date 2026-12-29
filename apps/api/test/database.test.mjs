@@ -3,10 +3,15 @@ import { randomUUID } from "node:crypto";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 import { test } from "node:test";
+import { sql } from "drizzle-orm";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { forPrincipal } from "../src/db/store.ts";
+import {
+  adaptDrizzleDatabase,
+  normalizeTimestamp,
+} from "../dist/db/adapter.js";
+import { runMigrations } from "../dist/db/migration.js";
+import { encodePaginationCursor, forPrincipal } from "../dist/db/store.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -21,8 +26,8 @@ test(
       const migrationsFolder = fileURLToPath(
         new URL("../drizzle", import.meta.url),
       );
-      await migrate(db, { migrationsFolder });
-      await migrate(db, { migrationsFolder });
+      await runMigrations({ mode: "tcp", db }, migrationsFolder);
+      await runMigrations({ mode: "tcp", db }, migrationsFolder);
       for (let i = 0; i < 2; i++) {
         const { rows } = await pool.query(
           "insert into users (subject) values ($1) returning id",
@@ -33,10 +38,53 @@ test(
 
       assert.throws(() => forPrincipal(db, {}));
       assert.throws(() => forPrincipal(db, { userId: "invalid" }));
-      const a = forPrincipal(db, { userId: ids[0] });
-      const b = forPrincipal(db, { userId: ids[1] });
+      const repository = adaptDrizzleDatabase(db);
+      const a = forPrincipal(repository, { userId: ids[0] });
+      const b = forPrincipal(repository, { userId: ids[1] });
+      const hostile = "'; select 'not sql";
+      const values = await repository.execute(sql`
+        select ${"123456789012345.67"}::numeric as decimal_value,
+          ${"9007199254740993"}::bigint as bigint_value,
+          ${"2025-01-01T12:00:00+02:00"}::timestamptz as timestamp_value,
+          ${ids[0]}::uuid as uuid_value,
+          ${JSON.stringify({ text: hostile })}::jsonb as json_value,
+          array['a', 'b']::text[] as array_value,
+          null::text as null_value
+      `);
+      assert.equal(values.rows[0].decimal_value, "123456789012345.67");
+      assert.equal(values.rows[0].bigint_value, "9007199254740993");
+      assert.equal(
+        new Date(values.rows[0].timestamp_value).toISOString(),
+        "2025-01-01T10:00:00.000Z",
+      );
+      assert.equal(values.rows[0].uuid_value, ids[0]);
+      assert.deepEqual(values.rows[0].json_value, { text: hostile });
+      assert.deepEqual(values.rows[0].array_value, ["a", "b"]);
+      assert.equal(values.rows[0].null_value, null);
       const bike = await a.create("motorcycles", { name: "Bike A" });
+      const secondBike = await a.create("motorcycles", { name: "Bike A2" });
       const bikeB = await b.create("motorcycles", { name: "Bike B" });
+      const firstMotorcyclePage = await a.listMotorcycles(false, { limit: 1 });
+      assert.equal(firstMotorcyclePage.length, 1);
+      const motorcycleCursor = encodePaginationCursor([
+        normalizeTimestamp(firstMotorcyclePage[0].created_at),
+        firstMotorcyclePage[0].id,
+      ]);
+      const secondMotorcyclePage = await a.listMotorcycles(false, {
+        limit: 1,
+        cursor: motorcycleCursor,
+      });
+      assert.equal(secondMotorcyclePage.length, 1);
+      assert.notEqual(secondMotorcyclePage[0].id, firstMotorcyclePage[0].id);
+      assert.ok(
+        !(
+          await b.listMotorcycles(false, {
+            limit: 10,
+            cursor: motorcycleCursor,
+          })
+        ).some((row) => row.id === bike.id || row.id === secondBike.id),
+      );
+      await assert.rejects(a.list("motorcycles", { limit: 101 }));
       const template = await a.create("maintenanceTemplates", {
         name: "Service",
         intervalKm: 5000,
@@ -162,6 +210,20 @@ test(
       });
       assert.equal(correction.correction_of_id, reading.id);
       assert.equal(correction.correction_reason, "Corrected initial entry");
+      const firstHistoryPage = await a.odometerHistory(bike.id, { limit: 1 });
+      const historyCursor = encodePaginationCursor([
+        normalizeTimestamp(firstHistoryPage[0].recorded_at),
+        normalizeTimestamp(firstHistoryPage[0].created_at),
+        firstHistoryPage[0].id,
+      ]);
+      const secondHistoryPage = await a.odometerHistory(bike.id, {
+        limit: 1,
+        cursor: historyCursor,
+      });
+      assert.deepEqual(
+        [firstHistoryPage[0].id, secondHistoryPage[0].id].sort(),
+        [reading.id, correction.id].sort(),
+      );
       assert.deepEqual(
         (await a.odometerHistory(bike.id)).map((item) => item.id),
         [reading.id, correction.id],

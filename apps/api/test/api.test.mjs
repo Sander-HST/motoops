@@ -56,8 +56,14 @@ test("public health and fail-closed GraphQL", async () => {
     assert.match(schema, /createMotorcycle\(input: CreateMotorcycleInput!\)/);
     assert.match(schema, /updateMotorcycle\(id: ID!, input:/);
     assert.match(schema, /deleteMotorcycle\(id: ID!\): Boolean!/);
-    assert.match(schema, /odometerReadings\(motorcycleId: ID!\)/);
-    assert.match(schema, /maintenanceSchedule\(motorcycleId: ID!\)/);
+    assert.match(
+      schema,
+      /odometerReadings\(cursor: String, limit: Int, motorcycleId: ID!\)/,
+    );
+    assert.match(
+      schema,
+      /maintenanceSchedule\(cursor: String, limit: Int, motorcycleId: ID!\)/,
+    );
     assert.match(
       schema,
       /completeMaintenance\(input: CompleteMaintenanceInput!\)/,
@@ -172,6 +178,38 @@ test(
       assert.equal(other.data.one, null);
       assert.equal(other.data.two, null);
       assert.deepEqual(other.data.motorcyclesList, []);
+      const secondCreated = await graphql(url, create, a, {
+        input: { name: "Second bike" },
+      });
+      const pagedQuery = `query($limit: Int, $cursor: String) {
+        motorcyclesList(limit: $limit, cursor: $cursor) { id cursor }
+      }`;
+      const firstPage = await graphql(url, pagedQuery, a, { limit: 1 });
+      assert.equal(firstPage.data.motorcyclesList.length, 1);
+      assert.ok(firstPage.data.motorcyclesList[0].cursor);
+      const secondPage = await graphql(url, pagedQuery, a, {
+        limit: 1,
+        cursor: firstPage.data.motorcyclesList[0].cursor,
+      });
+      assert.equal(secondPage.data.motorcyclesList.length, 1);
+      assert.notEqual(
+        secondPage.data.motorcyclesList[0].id,
+        firstPage.data.motorcyclesList[0].id,
+      );
+      const invalidPage = await graphql(
+        url,
+        "{ motorcyclesList(limit: 101) { id } }",
+        a,
+      );
+      assert.equal(invalidPage.errors[0].extensions.code, "BAD_USER_INPUT");
+      assert.equal(
+        (
+          await graphql(url, deleteMotorcycle, a, {
+            id: secondCreated.data.createMotorcycle.id,
+          })
+        ).data.deleteMotorcycle,
+        true,
+      );
       const malformed = await graphql(url, query, a, { id: "invalid" });
       assert.equal(malformed.errors[0].extensions.code, "BAD_USER_INPUT");
       const users = await pool.query(
