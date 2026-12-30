@@ -18,6 +18,7 @@ import {
 import { Database } from "../dist/app.js";
 import { runMigrations } from "../dist/db/migration.js";
 import { encodePaginationCursor, forPrincipal } from "../dist/db/store.js";
+import { MutationBoundary } from "../dist/mutations.js";
 
 const dataApiEnv = {
   DB_MODE: "data-api",
@@ -247,6 +248,44 @@ test("adapter transactions preserve transaction IDs and sanitize SDK failures", 
       "RollbackTransactionCommand",
     ],
   );
+});
+
+test("mutation boundary maps mocked Data API commit failures as unknown", async () => {
+  const { adapter, calls } = fixture((command) => {
+    if (command.constructor.name === "BeginTransactionCommand") {
+      return { transactionId: "synthetic-transaction" };
+    }
+    if (command.constructor.name === "CommitTransactionCommand") {
+      throw new Error("sensitive commit details");
+    }
+    if (command.constructor.name === "ExecuteStatementCommand") {
+      return {
+        columnMetadata: [{ name: "fingerprint", typeName: "text" }],
+        records: [[{ stringValue: "synthetic" }]],
+      };
+    }
+    return {};
+  });
+  const boundary = new MutationBoundary(adapter);
+  await assert.rejects(
+    boundary.execute(
+      { userId: randomUUID() },
+      "createMotorcycle",
+      "key",
+      { name: "Bike" },
+      async () => ({ id: randomUUID() }),
+    ),
+    (error) =>
+      error.extensions.code === "MUTATION_OUTCOME_UNKNOWN" &&
+      !error.message.includes("sensitive"),
+  );
+  assert.equal(calls[0].type, "BeginTransactionCommand");
+  assert.ok(
+    calls
+      .filter((call) => call.type === "ExecuteStatementCommand")
+      .every((call) => call.input.transactionId === "synthetic-transaction"),
+  );
+  assert.ok(calls.some((call) => call.type === "CommitTransactionCommand"));
 });
 
 test("repository pagination is owner-scoped, bounded and keyset-ordered", async () => {

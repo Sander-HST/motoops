@@ -61,3 +61,10 @@ Accepted decisions guide implementation; neither an accepted ADR nor a PR review
 See [ADR 006](aws-hosting.md), including the accepted database selection, remaining proposed hosting assumptions and approval gates.
 
 The proposed [deployment integration contract](aws-hosting.md#deployment-integration-contract) separates I02's plan-only infrastructure from B02a's Lambda, Cognito authentication and Data API implementation. Neither deployment nor authenticated smoke testing is available yet.
+
+### ADR 007: Durable mutation reconciliation
+
+- **Status:** Accepted for local implementation; cloud behavior and production readiness remain unverified.
+- **Context:** A transport timeout cannot establish whether a database write committed. Retrying an append-only operation without a durable identity can create duplicate audit history.
+- **Decision:** Each production-exposed mutation must use the shared application mutation boundary with a verified principal, validated canonical input and client key. Claim and result are committed in the same transaction as the domain write. A principal-scoped status lookup supports reconciliation; it must not reveal other owners' operations. No generic mutation retries or exactly-once delivery claims are permitted. Until adapted, maintenance mutations are development-only.
+- **Consequences:** Keyed motorcycle and odometer operations use the ledger; legacy unkeyed calls are development-only. Future domain services, W02, Lambda, assistant and MCP entry points must adopt the [mutation contract and retention rules](local-development.md#mutation-keys-and-reconciliation) before production exposure. Protect ledger results as user data and do not expire rows without a safe tombstone/retry policy. Real Aurora concurrency, migration and timeout behavior remain separate approval-gated validation.
