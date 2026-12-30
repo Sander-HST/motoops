@@ -1,0 +1,123 @@
+{
+  "repository": "Sander-HST/torque-tend",
+  "labels": {
+    "agent:backlog": {
+      "color": "c5def5",
+      "description": "Unassigned work; not authorization to start"
+    },
+    "agent:ready": {
+      "color": "0e8a16",
+      "description": "Maintainer-approved ready issue; reserved until dispatcher enabled"
+    },
+    "agent:blocked": {
+      "color": "b60205",
+      "description": "Explicit unresolved prerequisite or evidence gate"
+    },
+    "agent:needs-human": {
+      "color": "d93f0b",
+      "description": "Maintainer decision or manual action needed"
+    },
+    "agent:tracking": {
+      "color": "5319e7",
+      "description": "Umbrella or tracking issue; never dispatch as implementation"
+    },
+    "risk:a0": {
+      "color": "0e8a16",
+      "description": "Proposed low-risk work; no current automatic approval"
+    },
+    "risk:a1": {
+      "color": "fbca04",
+      "description": "Proposed conditional work; no current automatic approval"
+    },
+    "risk:a2": {
+      "color": "b60205",
+      "description": "Human approval required; no automatic merge"
+    }
+  },
+  "issue_titles": {
+    "1": "[F01] Bootstrap pnpm monorepo and developer tooling",
+    "2": "[F02] Document architecture decisions and agent contribution rules",
+    "3": "[F03] CI quality gates and PR validation",
+    "4": "[B01] PostgreSQL schema, migrations and tenancy model",
+    "5": "[B02] NestJS GraphQL API foundation and auth boundary",
+    "6": "[B03] Motorcycles and odometer GraphQL operations",
+    "7": "[B04] Maintenance rules and scheduling engine",
+    "8": "[B05] Repair, investigation and modification workflows",
+    "9": "[B06] Parts shopping lists and preferred supplier management",
+    "10": "[W01] React application shell and design system",
+    "11": "[W02] GraphQL typed client, login and session UX",
+    "12": "[W03] Garage overview and motorcycle detail UI",
+    "13": "[W04] Maintenance calendar and history UI",
+    "14": "[W05] Workshop tasks and parts shopping UI",
+    "15": "[A01] Agent tools and approval/audit framework",
+    "16": "[A02] Embedded garage assistant conversational UI",
+    "17": "[A03] Supplier-aware product research and provenance",
+    "18": "[I01] AWS architecture/cost/region decision record",
+    "19": "[I02] Terraform modules for dev infrastructure",
+    "20": "[I03] Deployment workflows, secret handling and rollback",
+    "22": "[I04] Production observability, backup and restore runbooks",
+    "23": "[M01] Authenticated MCP server for external AI clients",
+    "24": "[M02] Parts inventory and workshop sessions",
+    "25": "[M03] Expedition maintenance forecasting",
+    "26": "[M04] Documents, photo uploads and manual citations",
+    "27": "[M05] Maintenance cost analytics and portable export",
+    "28": "[M06] Purchase optimization and supplier comparison",
+    "29": "[Q01] Cross-module E2E, demo data and portfolio release",
+    "30": "[M06] Purchase optimization and supplier comparison",
+    "34": "[F04] Rename MotoOps to TorqueTend across the workspace",
+    "39": "[I01a] Revise AWS hosting ADR to a low-cost serverless architecture",
+    "43": "[I01b] Aurora Serverless & Drizzle compatibility spike",
+    "48": "[B02a] Serverless API runtime, Cognito authentication and Aurora Data API adapter",
+    "51": "[B02a.1] Data API adapter and bounded repository operations",
+    "52": "[B02a.2] Durable mutation idempotency and reconciliation",
+    "53": "[B02a.3] Cognito access-token authentication and stable principals",
+    "54": "[B02a.4b] Authenticated Lambda runtime and final artifact integration",
+    "55": "[I03a] Integrate the serverless API artifact with release workflows",
+    "60": "[B02a.4a] Non-deployable Lambda packaging preview"
+  },
+  "blocked_by": {
+    "2": [1],
+    "3": [1],
+    "4": [1, 2, 34],
+    "5": [1, 2, 4],
+    "6": [4, 5],
+    "7": [4, 5, 6],
+    "8": [4, 5, 6],
+    "9": [4, 5, 8],
+    "10": [1, 2, 34],
+    "11": [10, 5],
+    "12": [11, 6],
+    "13": [11, 7],
+    "14": [11, 8, 9],
+    "15": [6, 7, 8, 9],
+    "16": [15, 11],
+    "17": [15, 9],
+    "18": [2, 34],
+    "19": [18, 39, 43, 3],
+    "22": [19, 20, 5],
+    "23": [15, 5],
+    "24": [9, 14],
+    "25": [7, 13],
+    "26": [8, 19],
+    "27": [6, 7, 8],
+    "28": [17, 24],
+    "29": [12, 13, 14, 16, 17, 20, 55, 22],
+    "30": [17, 24],
+    "34": [1, 2, 3],
+    "39": [18, 3],
+    "43": [4, 39],
+    "48": [4, 5, 39, 43, 51, 52, 53, 60, 54],
+    "51": [4, 5, 6, 39, 43],
+    "52": [51, 6],
+    "53": [51, 52],
+    "54": [60, 51, 52, 53],
+    "55": [54, 19, 20, 11],
+    "60": [51, 52, 53]
+  },
+  "review_notes": [
+    "#28 and #30 are overlapping M06 tickets; both remain open, both marked needs-human; choose canonical issue before assignment.",
+    "#21 is explicitly closed as duplicate of #20. #20 is closed for design/preparation; #55 tracks actual integration. Do not retroactively link #20 to unfinished #48/#19 because it was re-scoped and completed for design.",
+    "#48 is an umbrella; its child phases are completion dependencies, not prerequisites for starting the children. #19 plan-only and #11 local UX are not blocked by #48.",
+    "#29 dependencies relate to full E2E/release acceptance; local preparation remains permitted with available contracts. Real Aurora validation remains explicit separate approval. #50 and #59 are stale/blocked PRs; do not close or restart automatically."
+  ]
+}
