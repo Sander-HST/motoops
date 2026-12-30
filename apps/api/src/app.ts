@@ -62,6 +62,7 @@ import {
   validatePagination,
 } from "./db/store.js";
 import { calculateMaintenanceDue, MAX_INTERVAL_MONTHS } from "./maintenance.js";
+import { MutationBoundary } from "./mutations.js";
 
 type MotorcycleRow = Record<string, unknown>;
 type PaginationInput = {
@@ -196,46 +197,89 @@ export class MotorcyclesService {
       .then((record) => (record ? motorcycleResult(record) : null));
   }
 
-  async create(principal: Principal, name: string, vin?: string | null) {
-    const record = await forPrincipal(this.database.adapter, principal).create(
-      "motorcycles",
+  create(
+    principal: Principal,
+    name: string,
+    vin?: string | null,
+    key?: string | null,
+  ) {
+    return new MutationBoundary(this.database.adapter).execute(
+      principal,
+      "createMotorcycle",
+      key,
       { name, vin },
+      async (db, input) =>
+        motorcycleResult(
+          await forPrincipal(db, principal).create("motorcycles", input),
+        ),
     );
-    return motorcycleResult(record);
   }
 
-  async update(principal: Principal, id: string, input: UpdateMotorcycleInput) {
+  update(
+    principal: Principal,
+    id: string,
+    input: UpdateMotorcycleInput,
+    key?: string | null,
+  ) {
     if (!input || Object.values(input).every((value) => value === undefined)) {
       throw new BadRequestException();
     }
-    const record = await forPrincipal(this.database.adapter, principal).update(
-      "motorcycles",
-      id,
-      input,
+    return new MutationBoundary(this.database.adapter).execute(
+      principal,
+      "updateMotorcycle",
+      key,
+      { id, input },
+      async (db, value) => {
+        const record = await forPrincipal(db, principal).update(
+          "motorcycles",
+          value.id,
+          value.input,
+        );
+        return record ? motorcycleResult(record) : null;
+      },
     );
-    return record ? motorcycleResult(record) : null;
   }
 
-  async archive(principal: Principal, id: string) {
-    const record = await forPrincipal(
-      this.database.adapter,
+  archive(principal: Principal, id: string, key?: string | null) {
+    return new MutationBoundary(this.database.adapter).execute(
       principal,
-    ).archiveMotorcycle(id, true);
-    return record ? motorcycleResult(record) : null;
+      "archiveMotorcycle",
+      key,
+      { id },
+      async (db, value) => {
+        const record = await forPrincipal(db, principal).archiveMotorcycle(
+          value.id,
+          true,
+        );
+        return record ? motorcycleResult(record) : null;
+      },
+    );
   }
 
-  async restore(principal: Principal, id: string) {
-    const record = await forPrincipal(
-      this.database.adapter,
+  restore(principal: Principal, id: string, key?: string | null) {
+    return new MutationBoundary(this.database.adapter).execute(
       principal,
-    ).archiveMotorcycle(id, false);
-    return record ? motorcycleResult(record) : null;
+      "restoreMotorcycle",
+      key,
+      { id },
+      async (db, value) => {
+        const record = await forPrincipal(db, principal).archiveMotorcycle(
+          value.id,
+          false,
+        );
+        return record ? motorcycleResult(record) : null;
+      },
+    );
   }
 
-  delete(principal: Principal, id: string) {
-    return forPrincipal(this.database.adapter, principal).delete(
-      "motorcycles",
-      id,
+  delete(principal: Principal, id: string, key?: string | null) {
+    return new MutationBoundary(this.database.adapter).execute(
+      principal,
+      "deleteMotorcycle",
+      key,
+      { id },
+      (db, value) =>
+        forPrincipal(db, principal).delete("motorcycles", value.id),
     );
   }
 }
@@ -257,25 +301,43 @@ export class OdometerService {
     return readings.map(odometerResult);
   }
 
-  async add(principal: Principal, input: CreateOdometerReadingInput) {
-    const reading = await forPrincipal(
-      this.database.adapter,
+  add(
+    principal: Principal,
+    input: CreateOdometerReadingInput,
+    key?: string | null,
+  ) {
+    return new MutationBoundary(this.database.adapter).execute(
       principal,
-    ).addOdometerReading(input);
-    return reading ? odometerResult(reading) : null;
+      "addOdometerReading",
+      key,
+      input,
+      async (db, value) => {
+        const reading = await forPrincipal(db, principal).addOdometerReading(
+          value,
+        );
+        return reading ? odometerResult(reading) : null;
+      },
+    );
   }
 
-  async correct(principal: Principal, input: CorrectOdometerReadingInput) {
-    const reading = await forPrincipal(
-      this.database.adapter,
+  correct(
+    principal: Principal,
+    input: CorrectOdometerReadingInput,
+    key?: string | null,
+  ) {
+    return new MutationBoundary(this.database.adapter).execute(
       principal,
-    ).correctOdometerReading({
-      readingId: input.readingId,
-      kilometers: input.kilometers,
-      recordedAt: input.recordedAt,
-      reason: input.reason,
-    });
-    return reading ? odometerResult(reading) : null;
+      "correctOdometerReading",
+      key,
+      input,
+      async (db, value) => {
+        const reading = await forPrincipal(
+          db,
+          principal,
+        ).correctOdometerReading(value);
+        return reading ? odometerResult(reading) : null;
+      },
+    );
   }
 }
 
@@ -293,6 +355,7 @@ export class MaintenanceService {
   }
 
   async createRule(principal: Principal, input: MaintenanceRuleInput) {
+    requireDevelopmentMutation();
     if (input.intervalKm == null && input.intervalMonths == null) {
       throw new BadRequestException();
     }
@@ -308,6 +371,7 @@ export class MaintenanceService {
     id: string,
     input: UpdateMaintenanceRuleInput,
   ) {
+    requireDevelopmentMutation();
     if (Object.values(input).every((value) => value === undefined)) {
       throw new BadRequestException();
     }
@@ -332,6 +396,7 @@ export class MaintenanceService {
   }
 
   deleteRule(principal: Principal, id: string) {
+    requireDevelopmentMutation();
     return forPrincipal(this.database.adapter, principal).delete(
       "maintenanceTemplates",
       id,
@@ -352,6 +417,7 @@ export class MaintenanceService {
   }
 
   async complete(principal: Principal, input: CompleteMaintenanceInput) {
+    requireDevelopmentMutation();
     const store = forPrincipal(this.database.adapter, principal);
     const motorcycle = await store.get("motorcycles", input.motorcycleId);
     if (!motorcycle || motorcycle.archived_at !== null) return null;
@@ -419,6 +485,12 @@ export class MaintenanceService {
       if (page.length < MAX_PAGE_SIZE) return records;
       cursor = cursorFor(page[page.length - 1]);
     }
+  }
+}
+
+function requireDevelopmentMutation() {
+  if (process.env.NODE_ENV !== "development") {
+    throw new ServiceUnavailableException();
   }
 }
 
@@ -771,9 +843,34 @@ class CompleteMaintenanceInput {
   kilometers?: number | null;
 }
 
+@ObjectType()
+class MutationStatus {
+  @Field()
+  state!: string;
+
+  @Field(() => String, { nullable: true })
+  result!: string | null;
+}
+
 @Resolver(() => Motorcycle)
 class MotorcyclesResolver {
-  constructor(private readonly motorcycles: MotorcyclesService) {}
+  constructor(
+    private readonly motorcycles: MotorcyclesService,
+    private readonly database: Database,
+  ) {}
+
+  @Query(() => MutationStatus)
+  mutationStatus(
+    @Args("operation", { type: () => String }) operation: string,
+    @Args("key", { type: () => String }) key: string,
+    @Context() context: ApiContext,
+  ) {
+    return new MutationBoundary(this.database.adapter).status(
+      context.principal!,
+      operation,
+      key,
+    );
+  }
 
   @Query(() => [Motorcycle])
   motorcyclesList(
@@ -808,15 +905,24 @@ class MotorcyclesResolver {
   @Mutation(() => Motorcycle)
   createMotorcycle(
     @Args("input") input: CreateMotorcycleInput,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
-    return this.motorcycles.create(context.principal!, input.name, input.vin);
+    return this.motorcycles.create(
+      context.principal!,
+      input.name,
+      input.vin,
+      key,
+    );
   }
 
   @Mutation(() => Motorcycle, { nullable: true })
   updateMotorcycle(
     @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
     @Args("input") input: UpdateMotorcycleInput,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
     if (Object.values(input).every((value) => value === undefined)) {
@@ -824,31 +930,37 @@ class MotorcyclesResolver {
         extensions: { code: "BAD_USER_INPUT" },
       });
     }
-    return this.motorcycles.update(context.principal!, id, input);
+    return this.motorcycles.update(context.principal!, id, input, key);
   }
 
   @Mutation(() => Motorcycle, { nullable: true })
   archiveMotorcycle(
     @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
-    return this.motorcycles.archive(context.principal!, id);
+    return this.motorcycles.archive(context.principal!, id, key);
   }
 
   @Mutation(() => Motorcycle, { nullable: true })
   restoreMotorcycle(
     @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
-    return this.motorcycles.restore(context.principal!, id);
+    return this.motorcycles.restore(context.principal!, id, key);
   }
 
   @Mutation(() => Boolean)
   deleteMotorcycle(
     @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
-    return this.motorcycles.delete(context.principal!, id);
+    return this.motorcycles.delete(context.principal!, id, key);
   }
 }
 
@@ -875,17 +987,21 @@ class OdometerResolver {
   @Mutation(() => OdometerReading, { nullable: true })
   addOdometerReading(
     @Args("input") input: CreateOdometerReadingInput,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
-    return this.odometer.add(context.principal!, input);
+    return this.odometer.add(context.principal!, input, key);
   }
 
   @Mutation(() => OdometerReading, { nullable: true })
   correctOdometerReading(
     @Args("input") input: CorrectOdometerReadingInput,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | null,
     @Context() context: ApiContext,
   ) {
-    return this.odometer.correct(context.principal!, input);
+    return this.odometer.correct(context.principal!, input, key);
   }
 }
 
@@ -996,6 +1112,21 @@ export function formatError(
   error: GraphQLFormattedError,
 ): GraphQLFormattedError {
   const code = error.extensions?.code;
+  if (
+    code === "IDEMPOTENCY_KEY_REQUIRED" ||
+    code === "IDEMPOTENCY_CONFLICT" ||
+    code === "MUTATION_OUTCOME_UNKNOWN" ||
+    code === "RECONCILIATION_UNAVAILABLE"
+  ) {
+    const messages: Record<string, string> = {
+      IDEMPOTENCY_KEY_REQUIRED: "Idempotency key required",
+      IDEMPOTENCY_CONFLICT: "Idempotency key conflicts with a previous request",
+      MUTATION_OUTCOME_UNKNOWN:
+        "Mutation outcome unknown; reconcile using the same key",
+      RECONCILIATION_UNAVAILABLE: "Reconciliation temporarily unavailable",
+    };
+    return { message: messages[code], extensions: { code } };
+  }
   if (
     code === "GRAPHQL_PARSE_FAILED" ||
     code === "GRAPHQL_VALIDATION_FAILED" ||

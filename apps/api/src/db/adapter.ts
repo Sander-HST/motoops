@@ -419,6 +419,7 @@ export function createConfiguredDatabase(
     dataApiClient ??
     new RDSDataClient({
       region: config.region,
+      maxAttempts: 1,
     });
   client.middlewareStack.add(
     (next) => async (args) => {

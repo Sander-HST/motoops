@@ -53,9 +53,22 @@ test("public health and fail-closed GraphQL", async () => {
   try {
     const schema = printSchema(app.get(GraphQLSchemaHost).schema);
     assert.match(schema, /motorcycle\(id: ID!\): Motorcycle/);
-    assert.match(schema, /createMotorcycle\(input: CreateMotorcycleInput!\)/);
-    assert.match(schema, /updateMotorcycle\(id: ID!, input:/);
-    assert.match(schema, /deleteMotorcycle\(id: ID!\): Boolean!/);
+    assert.match(
+      schema,
+      /createMotorcycle\(idempotencyKey: String, input: CreateMotorcycleInput!\)/,
+    );
+    assert.match(
+      schema,
+      /updateMotorcycle\(id: ID!, idempotencyKey: String, input:/,
+    );
+    assert.match(
+      schema,
+      /deleteMotorcycle\(id: ID!, idempotencyKey: String\): Boolean!/,
+    );
+    assert.match(
+      schema,
+      /mutationStatus\(key: String!, operation: String!\): MutationStatus!/,
+    );
     assert.match(
       schema,
       /odometerReadings\(cursor: String, limit: Int, motorcycleId: ID!\)/,
@@ -96,7 +109,7 @@ test("public health and fail-closed GraphQL", async () => {
   }
 });
 
-test(
+await test(
   "GraphQL validates inputs and isolates users across requests",
   {
     skip:
@@ -125,6 +138,143 @@ test(
         (await graphql(url, "{ motorcyclesList { id } }")).errors[0].extensions
           .code,
         "UNAUTHENTICATED",
+      );
+
+      test(
+        "keyed GraphQL mutations reconcile and isolate owners",
+        {
+          skip:
+            !process.env.TEST_DATABASE_URL &&
+            "Set TEST_DATABASE_URL to a dedicated test database",
+        },
+        async () => {
+          process.env.NODE_ENV = "development";
+          process.env.AUTH_MODE = "mock";
+          process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+          const pool = new pg.Pool({
+            connectionString: process.env.TEST_DATABASE_URL,
+          });
+          const a = `a_${randomUUID().replaceAll("-", "")}`;
+          const b = `b_${randomUUID().replaceAll("-", "")}`;
+          let app;
+          try {
+            await migrate(drizzle(pool), {
+              migrationsFolder: fileURLToPath(
+                new URL("../drizzle", import.meta.url),
+              ),
+            });
+            const started = await server();
+            app = started.app;
+            const url = started.url;
+            const create = `mutation($key: String!, $input: CreateMotorcycleInput!) {
+              createMotorcycle(idempotencyKey: $key, input: $input) { id name }
+            }`;
+            const variables = {
+              key: "shared-key",
+              input: { name: "  Bike  " },
+            };
+            const [first, duplicate] = await Promise.all([
+              graphql(url, create, a, variables),
+              graphql(url, create, a, variables),
+            ]);
+            assert.deepEqual(first.data, duplicate.data);
+            const bikeId = first.data.createMotorcycle.id;
+            const replay = await graphql(url, create, a, {
+              ...variables,
+              input: { name: "Bike", vin: null },
+            });
+            assert.equal(replay.data.createMotorcycle.id, bikeId);
+            const conflict = await graphql(url, create, a, {
+              ...variables,
+              input: { name: "Other" },
+            });
+            assert.equal(
+              conflict.errors[0].extensions.code,
+              "IDEMPOTENCY_CONFLICT",
+            );
+            const status = `query($operation: String!, $key: String!) {
+              mutationStatus(operation: $operation, key: $key) { state result }
+            }`;
+            const statusVariables = {
+              operation: "createMotorcycle",
+              key: "shared-key",
+            };
+            const own = (await graphql(url, status, a, statusVariables)).data
+              .mutationStatus;
+            assert.equal(own.state, "COMMITTED");
+            assert.equal(JSON.parse(own.result).id, bikeId);
+            assert.deepEqual(
+              (await graphql(url, status, b, statusVariables)).data
+                .mutationStatus,
+              {
+                state: "NOT_FOUND",
+                result: null,
+              },
+            );
+            const other = await graphql(url, create, b, variables);
+            assert.notEqual(other.data.createMotorcycle.id, bikeId);
+
+            const add = `mutation($key: String!, $input: CreateOdometerReadingInput!) {
+              addOdometerReading(idempotencyKey: $key, input: $input) { id kilometers }
+            }`;
+            const reading = {
+              key: "reading-key",
+              input: {
+                motorcycleId: bikeId,
+                kilometers: 123,
+                recordedAt: "2025-01-01T00:00:00Z",
+              },
+            };
+            const [readingA, readingB] = await Promise.all([
+              graphql(url, add, a, reading),
+              graphql(url, add, a, reading),
+            ]);
+            assert.deepEqual(readingA.data, readingB.data);
+            assert.equal(
+              (
+                await pool.query(
+                  "select count(*)::int as count from odometer_readings where motorcycle_id = $1",
+                  [bikeId],
+                )
+              ).rows[0].count,
+              1,
+            );
+            const correct = `mutation($key: String!, $input: CorrectOdometerReadingInput!) {
+              correctOdometerReading(idempotencyKey: $key, input: $input) { id correctionOfId }
+            }`;
+            const correction = {
+              key: "correction-key",
+              input: {
+                readingId: readingA.data.addOdometerReading.id,
+                kilometers: 124,
+                recordedAt: "2025-01-01T00:00:00Z",
+                reason: "Correction",
+              },
+            };
+            const correctionA = await graphql(url, correct, a, correction);
+            const correctionB = await graphql(url, correct, a, correction);
+            assert.deepEqual(correctionA.data, correctionB.data);
+            assert.equal(
+              correctionA.data.correctOdometerReading.correctionOfId,
+              correction.input.readingId,
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  "select count(*)::int as count from odometer_readings where motorcycle_id = $1",
+                  [bikeId],
+                )
+              ).rows[0].count,
+              2,
+            );
+          } finally {
+            if (app) await app.close();
+            await pool.query("delete from users where subject = any($1)", [
+              [`development:${a}`, `development:${b}`],
+            ]);
+            await pool.end();
+          }
+        },
       );
       assert.equal(
         (await graphql(url, "{ motorcyclesList { id } }", "invalid subject"))

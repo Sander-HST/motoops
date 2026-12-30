@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -24,6 +25,29 @@ export const users = pgTable("users", {
   subject: text("subject").notNull().unique(),
   ...audit(),
 });
+
+export const mutationOperations = pgTable(
+  "mutation_operations",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    operation: text("operation").notNull(),
+    clientKey: text("client_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    unique().on(t.ownerId, t.operation, t.clientKey),
+    check(
+      "mutation_operations_key_length",
+      sql`length(${t.clientKey}) between 1 and 128`,
+    ),
+  ],
+);
 
 const owned = () => ({
   id: uuid("id").defaultRandom().primaryKey(),
