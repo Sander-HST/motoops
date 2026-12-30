@@ -4,19 +4,34 @@ import { MotorcyclesListOperation } from "./graphql/operations";
 import type { MotorcyclesListQuery } from "./graphql/generated";
 import { Button } from "./components/ui/button";
 
+const pageSize = 100;
+
 export function Garage() {
   const [motorcycles, setMotorcycles] = useState<
     MotorcyclesListQuery["motorcyclesList"] | null
   >(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
 
-  const loadMotorcycles = useCallback(async () => {
+  const loadMotorcycles = useCallback(async (cursor: string | null = null) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await graphqlClient.request(MotorcyclesListOperation, {});
-      setMotorcycles(result.motorcyclesList);
+      const result = await graphqlClient.request(MotorcyclesListOperation, {
+        cursor,
+        limit: pageSize,
+      });
+      setMotorcycles((previous) =>
+        cursor
+          ? [...(previous ?? []), ...result.motorcyclesList]
+          : result.motorcyclesList,
+      );
+      setNextCursor(
+        result.motorcyclesList.length === pageSize
+          ? (result.motorcyclesList.at(-1)?.cursor ?? null)
+          : null,
+      );
     } catch (cause) {
       setError(
         cause instanceof GraphQLRequestError
@@ -39,22 +54,12 @@ export function Garage() {
       </p>
       <h1 className="mt-3 text-4xl font-bold tracking-tight">My garage</h1>
       <div className="mt-8 rounded-xl border border-[#d6dfd7] bg-white p-8">
-        {loading ? (
+        {loading && !motorcycles ? (
           <p role="status" className="text-[#526257]">
             Loading your motorcycles…
           </p>
-        ) : error ? (
-          <div role="alert">
-            <p className="text-[#7b3518]">{error}</p>
-            <Button
-              className="mt-4"
-              variant="outline"
-              onClick={loadMotorcycles}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : motorcycles?.length ? (
+        ) : null}
+        {motorcycles?.length ? (
           <ul aria-label="Your motorcycles" className="grid gap-3">
             {motorcycles.map((motorcycle) => (
               <li
@@ -65,11 +70,32 @@ export function Garage() {
               </li>
             ))}
           </ul>
-        ) : (
+        ) : motorcycles && !loading && !error ? (
           <p className="text-[#526257]">
             No motorcycles yet. Your garage is ready when you are.
           </p>
-        )}
+        ) : null}
+        {error ? (
+          <div role="alert">
+            <p className="text-[#7b3518]">{error}</p>
+            <Button
+              className="mt-4"
+              variant="outline"
+              onClick={() => void loadMotorcycles(nextCursor)}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : nextCursor ? (
+          <Button
+            className="mt-4"
+            variant="outline"
+            disabled={loading}
+            onClick={() => void loadMotorcycles(nextCursor)}
+          >
+            {loading ? "Loading…" : "Load more"}
+          </Button>
+        ) : null}
       </div>
     </section>
   );

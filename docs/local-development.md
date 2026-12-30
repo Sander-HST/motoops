@@ -26,7 +26,7 @@ The web app has protected routes, session lifecycle UX and generated GraphQL ope
 
 Start the frontend against the local API with `VITE_AUTH_MODE=mock corepack pnpm --filter @torque-tend/web dev`. Vite proxies `/graphql` to `http://127.0.0.1:3000`; override the target with `GRAPHQL_API_PROXY`. The browser sends `x-dev-user` only when mock mode is explicitly configured in Vite development; production builds cannot enable it. No browser Cognito flow is implemented.
 
-After changing API resolvers or frontend `.graphql` operations, regenerate the committed schema and types with `corepack pnpm --filter @torque-tend/web generate`.
+After changing API resolvers or frontend `.graphql` operations, regenerate the committed schema and types with `NODE_ENV=development AUTH_MODE=mock DATABASE_URL=postgresql://localhost/torque_tend corepack pnpm --filter @torque-tend/web generate`. Schema generation requires valid local configuration but does not connect to the database.
 
 Install Chromium once with `corepack pnpm exec playwright install chromium`, then run `corepack pnpm test:e2e`. The browser suite starts a local Vite server and intercepts synthetic GraphQL responses to test login, request identity, rendered data, expired sessions and API errors without a database. PostgreSQL-backed validation and isolation tests run separately with `corepack pnpm test`.
 

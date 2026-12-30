@@ -1,17 +1,153 @@
+input CompleteMaintenanceInput {
+  description: String!
+  kilometers: Int
+  motorcycleId: ID!
+  performedAt: String!
+  templateId: ID
+}
+
+input CorrectOdometerReadingInput {
+  kilometers: Int!
+  readingId: ID!
+  reason: String!
+  recordedAt: String!
+}
+
 input CreateMotorcycleInput {
+  name: String!
+  vin: String
+}
+
+input CreateOdometerReadingInput {
+  kilometers: Int!
+  motorcycleId: ID!
+  recordedAt: String!
+}
+
+type MaintenanceDue {
+  cursor: String!
+  dueBy: [String!]!
+  intervalKm: Int
+  intervalMonths: Int
+  lastPerformedAt: String
+  lastPerformedKilometers: Int
+  name: String!
+  nextDueAt: String
+  nextDueKilometers: String
+  status: String!
+  templateId: ID!
+}
+
+type MaintenanceEvent {
+  cursor: String!
+  description: String!
+  id: ID!
+  kilometers: Int
+  motorcycleId: ID!
+  performedAt: String!
+  templateId: ID
+}
+
+input MaintenanceRuleInput {
+  intervalKm: Int
+  intervalMonths: Int
+  name: String!
+}
+
+type MaintenanceTemplate {
+  cursor: String!
+  id: ID!
+  intervalKm: Int
+  intervalMonths: Int
   name: String!
 }
 
 type Motorcycle {
+  archivedAt: String
+  cursor: String!
   id: ID!
   name: String!
+  vin: String
 }
 
 type Mutation {
-  createMotorcycle(input: CreateMotorcycleInput!): Motorcycle!
+  addOdometerReading(
+    idempotencyKey: String
+    input: CreateOdometerReadingInput!
+  ): OdometerReading
+  archiveMotorcycle(id: ID!, idempotencyKey: String): Motorcycle
+  completeMaintenance(input: CompleteMaintenanceInput!): MaintenanceEvent
+  correctOdometerReading(
+    idempotencyKey: String
+    input: CorrectOdometerReadingInput!
+  ): OdometerReading
+  createMaintenanceTemplate(input: MaintenanceRuleInput!): MaintenanceTemplate!
+  createMotorcycle(
+    idempotencyKey: String
+    input: CreateMotorcycleInput!
+  ): Motorcycle!
+  deleteMaintenanceTemplate(id: ID!): Boolean!
+  deleteMotorcycle(id: ID!, idempotencyKey: String): Boolean!
+  restoreMotorcycle(id: ID!, idempotencyKey: String): Motorcycle
+  updateMaintenanceTemplate(
+    id: ID!
+    input: UpdateMaintenanceRuleInput!
+  ): MaintenanceTemplate
+  updateMotorcycle(
+    id: ID!
+    idempotencyKey: String
+    input: UpdateMotorcycleInput!
+  ): Motorcycle
+}
+
+type MutationStatus {
+  result: String
+  state: String!
+}
+
+type OdometerReading {
+  correctionOfId: ID
+  correctionReason: String
+  cursor: String!
+  id: ID!
+  kilometers: Int!
+  motorcycleId: ID!
+  recordedAt: String!
 }
 
 type Query {
+  maintenanceHistory(
+    cursor: String
+    limit: Int
+    motorcycleId: ID!
+  ): [MaintenanceEvent!]!
+  maintenanceSchedule(
+    cursor: String
+    limit: Int
+    motorcycleId: ID!
+  ): [MaintenanceDue!]!
+  maintenanceTemplates(cursor: String, limit: Int): [MaintenanceTemplate!]!
   motorcycle(id: ID!): Motorcycle
-  motorcyclesList: [Motorcycle!]!
+  motorcyclesList(
+    cursor: String
+    includeArchived: Boolean
+    limit: Int
+  ): [Motorcycle!]!
+  mutationStatus(key: String!, operation: String!): MutationStatus!
+  odometerReadings(
+    cursor: String
+    limit: Int
+    motorcycleId: ID!
+  ): [OdometerReading!]!
+}
+
+input UpdateMaintenanceRuleInput {
+  intervalKm: Int
+  intervalMonths: Int
+  name: String
+}
+
+input UpdateMotorcycleInput {
+  name: String
+  vin: String
 }

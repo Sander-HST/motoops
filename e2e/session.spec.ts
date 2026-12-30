@@ -49,33 +49,35 @@ test("requires login, sends the development identity, and renders GraphQL motorc
   expect(requestBody?.query).toContain("motorcyclesList");
 });
 
-test("expires the browser session after an unauthenticated GraphQL response", async ({
-  page,
-}) => {
-  await page.route("**/graphql", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        errors: [
-          {
-            message: "Authentication required",
-            extensions: { code: "UNAUTHENTICATED" },
-          },
-        ],
-      }),
+for (const status of [200, 401]) {
+  test(`expires the browser session after an unauthenticated HTTP ${status} response`, async ({
+    page,
+  }) => {
+    await page.route("**/graphql", async (route) => {
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify({
+          errors: [
+            {
+              message: "Authentication required",
+              extensions: { code: "UNAUTHENTICATED" },
+            },
+          ],
+        }),
+      });
     });
+
+    await signIn(page, "expired_rider");
+    await page.getByRole("link", { name: "My garage" }).click();
+
+    await expect(page.getByRole("alert")).toContainText(
+      "Your session expired. Please sign in again.",
+    );
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   });
-
-  await signIn(page, "expired_rider");
-  await page.getByRole("link", { name: "My garage" }).click();
-
-  await expect(page.getByRole("alert")).toContainText(
-    "Your session expired. Please sign in again.",
-  );
-  await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
-});
+}
 
 test("shows retryable safe error messaging when GraphQL is unavailable", async ({
   page,

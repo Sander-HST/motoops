@@ -1,7 +1,8 @@
-query MotorcyclesList {
-  motorcyclesList {
+query MotorcyclesList($cursor: String, $limit: Int) {
+  motorcyclesList(cursor: $cursor, limit: $limit) {
     id
     name
+    cursor
   }
 }
 

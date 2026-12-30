@@ -8,12 +8,16 @@ export type Incremental<T> =
     };
 export type CreateMotorcycleInput = {
   name: string;
+  vin?: string | null | undefined;
 };
 
-export type MotorcyclesListQueryVariables = Exact<{ [key: string]: never }>;
+export type MotorcyclesListQueryVariables = Exact<{
+  cursor?: string | null | undefined;
+  limit?: number | null | undefined;
+}>;
 
 export type MotorcyclesListQuery = {
-  motorcyclesList: Array<{ id: string; name: string }>;
+  motorcyclesList: Array<{ id: string; name: string; cursor: string }>;
 };
 
 export type MotorcycleQueryVariables = Exact<{
