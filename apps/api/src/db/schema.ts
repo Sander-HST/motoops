@@ -26,6 +26,19 @@ export const users = pgTable("users", {
   ...audit(),
 });
 
+export const cognitoIdentities = pgTable(
+  "cognito_identities",
+  {
+    issuer: text("issuer").notNull(),
+    subject: text("subject").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [unique().on(t.issuer, t.subject)],
+);
+
 export const mutationOperations = pgTable(
   "mutation_operations",
   {
