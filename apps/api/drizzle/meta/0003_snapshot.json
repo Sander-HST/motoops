@@ -33,12 +33,8 @@
           "name": "cognito_identities_user_id_users_id_fk",
           "tableFrom": "cognito_identities",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -48,17 +44,12 @@
         "cognito_identities_user_id_unique": {
           "name": "cognito_identities_user_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "user_id"
-          ]
+          "columns": ["user_id"]
         },
         "cognito_identities_issuer_subject_unique": {
           "name": "cognito_identities_issuer_subject_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "issuer",
-            "subject"
-          ]
+          "columns": ["issuer", "subject"]
         }
       },
       "policies": {},
@@ -133,12 +124,8 @@
           "name": "maintenance_events_owner_id_users_id_fk",
           "tableFrom": "maintenance_events",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -146,14 +133,8 @@
           "name": "maintenance_events_owner_id_motorcycle_id_motorcycles_owner_id_id_fk",
           "tableFrom": "maintenance_events",
           "tableTo": "motorcycles",
-          "columnsFrom": [
-            "owner_id",
-            "motorcycle_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "motorcycle_id"],
+          "columnsTo": ["owner_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -161,14 +142,8 @@
           "name": "maintenance_events_owner_id_template_id_maintenance_templates_owner_id_id_fk",
           "tableFrom": "maintenance_events",
           "tableTo": "maintenance_templates",
-          "columnsFrom": [
-            "owner_id",
-            "template_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "template_id"],
+          "columnsTo": ["owner_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -244,12 +219,8 @@
           "name": "maintenance_templates_owner_id_users_id_fk",
           "tableFrom": "maintenance_templates",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -259,10 +230,7 @@
         "maintenance_templates_owner_id_id_unique": {
           "name": "maintenance_templates_owner_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "owner_id",
-            "id"
-          ]
+          "columns": ["owner_id", "id"]
         }
       },
       "policies": {},
@@ -338,12 +306,8 @@
           "name": "motorcycles_owner_id_users_id_fk",
           "tableFrom": "motorcycles",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -353,10 +317,7 @@
         "motorcycles_owner_id_id_unique": {
           "name": "motorcycles_owner_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "owner_id",
-            "id"
-          ]
+          "columns": ["owner_id", "id"]
         }
       },
       "policies": {},
@@ -416,12 +377,8 @@
           "name": "mutation_operations_owner_id_users_id_fk",
           "tableFrom": "mutation_operations",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -431,11 +388,7 @@
         "mutation_operations_owner_id_operation_client_key_unique": {
           "name": "mutation_operations_owner_id_operation_client_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "owner_id",
-            "operation",
-            "client_key"
-          ]
+          "columns": ["owner_id", "operation", "client_key"]
         }
       },
       "policies": {},
@@ -515,12 +468,8 @@
           "name": "odometer_readings_owner_id_users_id_fk",
           "tableFrom": "odometer_readings",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -528,14 +477,8 @@
           "name": "odometer_readings_owner_id_motorcycle_id_motorcycles_owner_id_id_fk",
           "tableFrom": "odometer_readings",
           "tableTo": "motorcycles",
-          "columnsFrom": [
-            "owner_id",
-            "motorcycle_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "motorcycle_id"],
+          "columnsTo": ["owner_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -543,16 +486,8 @@
           "name": "odometer_readings_owner_id_motorcycle_id_correction_of_id_odometer_readings_owner_id_motorcycle_id_id_fk",
           "tableFrom": "odometer_readings",
           "tableTo": "odometer_readings",
-          "columnsFrom": [
-            "owner_id",
-            "motorcycle_id",
-            "correction_of_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "motorcycle_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "motorcycle_id", "correction_of_id"],
+          "columnsTo": ["owner_id", "motorcycle_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -562,11 +497,7 @@
         "odometer_readings_owner_id_motorcycle_id_id_unique": {
           "name": "odometer_readings_owner_id_motorcycle_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "owner_id",
-            "motorcycle_id",
-            "id"
-          ]
+          "columns": ["owner_id", "motorcycle_id", "id"]
         }
       },
       "policies": {},
@@ -645,12 +576,8 @@
           "name": "parts_owner_id_users_id_fk",
           "tableFrom": "parts",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -658,14 +585,8 @@
           "name": "parts_owner_id_supplier_id_suppliers_owner_id_id_fk",
           "tableFrom": "parts",
           "tableTo": "suppliers",
-          "columnsFrom": [
-            "owner_id",
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "supplier_id"],
+          "columnsTo": ["owner_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -673,14 +594,8 @@
           "name": "parts_owner_id_repair_id_repairs_owner_id_id_fk",
           "tableFrom": "parts",
           "tableTo": "repairs",
-          "columnsFrom": [
-            "owner_id",
-            "repair_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "repair_id"],
+          "columnsTo": ["owner_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -757,12 +672,8 @@
           "name": "repairs_owner_id_users_id_fk",
           "tableFrom": "repairs",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -770,14 +681,8 @@
           "name": "repairs_owner_id_motorcycle_id_motorcycles_owner_id_id_fk",
           "tableFrom": "repairs",
           "tableTo": "motorcycles",
-          "columnsFrom": [
-            "owner_id",
-            "motorcycle_id"
-          ],
-          "columnsTo": [
-            "owner_id",
-            "id"
-          ],
+          "columnsFrom": ["owner_id", "motorcycle_id"],
+          "columnsTo": ["owner_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -787,10 +692,7 @@
         "repairs_owner_id_id_unique": {
           "name": "repairs_owner_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "owner_id",
-            "id"
-          ]
+          "columns": ["owner_id", "id"]
         }
       },
       "policies": {},
@@ -850,12 +752,8 @@
           "name": "suppliers_owner_id_users_id_fk",
           "tableFrom": "suppliers",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -865,10 +763,7 @@
         "suppliers_owner_id_id_unique": {
           "name": "suppliers_owner_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "owner_id",
-            "id"
-          ]
+          "columns": ["owner_id", "id"]
         }
       },
       "policies": {},
@@ -919,9 +814,7 @@
         "users_subject_unique": {
           "name": "users_subject_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "subject"
-          ]
+          "columns": ["subject"]
         }
       },
       "policies": {},

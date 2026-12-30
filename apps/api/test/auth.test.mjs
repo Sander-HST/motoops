@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
+import { TextEncoder } from "node:util";
 import { NestFactory } from "@nestjs/core";
 import { SimpleJwksCache } from "aws-jwt-verify/jwk";
 import pg from "pg";
@@ -14,6 +17,7 @@ import {
 import { createConfiguredDatabase } from "../dist/db/adapter.js";
 import { runMigrations } from "../dist/db/migration.js";
 
+const { fetch } = globalThis;
 const issuer = "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_example";
 const config = {
   issuer,

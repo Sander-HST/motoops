@@ -38,6 +38,15 @@ const regionName = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
 
 export function parseDatabaseConfig(env: NodeJS.ProcessEnv): DatabaseConfig {
   const mode = env.DB_MODE ?? "tcp";
+  if (
+    mode === "tcp" &&
+    (env.NODE_ENV === "production" ||
+      env.AWS_LAMBDA_FUNCTION_NAME ||
+      env.AWS_LAMBDA_RUNTIME_API ||
+      env.AWS_EXECUTION_ENV?.startsWith("AWS_Lambda"))
+  ) {
+    throw new Error("TCP database is local only");
+  }
   if (mode === "tcp") {
     const url = z
       .string()

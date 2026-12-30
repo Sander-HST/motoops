@@ -67,6 +67,26 @@ test("database mode configuration validates required fields and ARN regions", ()
     parseDatabaseConfig({ DATABASE_URL: "postgresql://localhost/db" }).mode,
     "tcp",
   );
+  for (const environment of [
+    { NODE_ENV: "production" },
+    { AWS_LAMBDA_FUNCTION_NAME: "synthetic" },
+    { AWS_LAMBDA_RUNTIME_API: "synthetic" },
+    { AWS_EXECUTION_ENV: "AWS_Lambda_nodejs24.x" },
+  ]) {
+    assert.throws(() =>
+      parseDatabaseConfig({
+        ...environment,
+        DATABASE_URL: "postgresql://localhost/db",
+      }),
+    );
+    assert.throws(() =>
+      parseDatabaseConfig({
+        ...environment,
+        DB_MODE: "tcp",
+        DATABASE_URL: "postgresql://localhost/db",
+      }),
+    );
+  }
 });
 
 test("configured Data API adapter uses the pinned Drizzle driver without AWS calls", async () => {
