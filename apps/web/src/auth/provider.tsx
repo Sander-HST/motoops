@@ -47,6 +47,7 @@ export function AuthProvider({
 
   useEffect(() => {
     let wasExpired = false;
+    let active = true;
     const handleExpired = () => {
       wasExpired = true;
       expire();
@@ -55,9 +56,10 @@ export function AuthProvider({
     adapter
       .getSession()
       .then((current) => {
+        if (!active) return;
         setSession(current);
-        setStatus(
-          wasExpired
+        setStatus((previous) =>
+          wasExpired || (!current && previous === "expired")
             ? "expired"
             : current
               ? "authenticated"
@@ -65,6 +67,7 @@ export function AuthProvider({
         );
       })
       .catch((cause: unknown) => {
+        if (!active) return;
         setError(
           cause instanceof Error
             ? cause.message
@@ -72,7 +75,10 @@ export function AuthProvider({
         );
         setStatus("error");
       });
-    return () => window.removeEventListener(expiredEvent, handleExpired);
+    return () => {
+      active = false;
+      window.removeEventListener(expiredEvent, handleExpired);
+    };
   }, [adapter, expire]);
 
   useEffect(() => {

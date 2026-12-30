@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import {
   createMemoryHistory,
   createRouter,
@@ -169,6 +170,29 @@ describe("application shell", () => {
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>,
+    );
+
+    expect(
+      await screen.findByText("Your session expired. Please sign in again."),
+    ).toBeTruthy();
+  });
+
+  it("preserves the expired explanation when StrictMode replays restoration", async () => {
+    window.sessionStorage.setItem(
+      sessionKey,
+      JSON.stringify({ subject: "synthetic-rider", expiresAt: Date.now() - 1 }),
+    );
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ["/login"] }),
+    });
+
+    render(
+      <StrictMode>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </StrictMode>,
     );
 
     expect(

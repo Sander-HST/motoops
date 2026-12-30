@@ -1,4 +1,4 @@
-import { defaultAuthAdapter } from "../auth/session";
+import { defaultAuthAdapter, expiredEvent } from "../auth/session";
 
 type GraphQLResponse<TResult> = {
   data?: TResult;
@@ -25,6 +25,14 @@ export class GraphQLRequestError extends Error {
   }
 }
 
+function authenticationError(): GraphQLRequestError {
+  window.dispatchEvent(new Event(expiredEvent));
+  return new GraphQLRequestError(
+    "Authentication required. Sign in again.",
+    "UNAUTHENTICATED",
+  );
+}
+
 export class GraphQLClient {
   constructor(
     private readonly endpoint: string,
@@ -49,6 +57,9 @@ export class GraphQLClient {
       }),
     });
 
+    if (response.status === 401) {
+      throw authenticationError();
+    }
     if (!response.ok) {
       throw new GraphQLRequestError(
         "The service could not complete your request.",
@@ -67,11 +78,7 @@ export class GraphQLClient {
     if (result.errors?.length) {
       const code = result.errors[0]?.extensions?.code;
       if (code === "UNAUTHENTICATED") {
-        window.dispatchEvent(new Event("torque-tend:session-expired"));
-        throw new GraphQLRequestError(
-          "Authentication required. Sign in again.",
-          code,
-        );
+        throw authenticationError();
       }
       if (code === "BAD_USER_INPUT") {
         throw new GraphQLRequestError("Invalid request.", code);

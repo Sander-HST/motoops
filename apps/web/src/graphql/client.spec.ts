@@ -62,6 +62,27 @@ describe("typed GraphQL client", () => {
     window.removeEventListener("torque-tend:session-expired", expired);
   });
 
+  it("expires the session on an HTTP 401 response", async () => {
+    const expired = vi.fn();
+    window.addEventListener("torque-tend:session-expired", expired);
+    const client = new GraphQLClient(
+      "/graphql",
+      async () => ({}),
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(null, { status: 401 })),
+    );
+
+    await expect(
+      client.request(MotorcyclesListOperation, {}),
+    ).rejects.toMatchObject({
+      code: "UNAUTHENTICATED",
+      message: "Authentication required. Sign in again.",
+    });
+    expect(expired).toHaveBeenCalledOnce();
+    window.removeEventListener("torque-tend:session-expired", expired);
+  });
+
   it("handles backend validation and sanitized internal errors", async () => {
     const client = new GraphQLClient(
       "/graphql",
