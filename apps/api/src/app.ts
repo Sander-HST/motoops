@@ -44,13 +44,43 @@ import {
 } from "class-validator";
 import DataLoader from "dataloader";
 import { drizzle } from "drizzle-orm/node-postgres";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { GraphQLError, type GraphQLFormattedError } from "graphql";
 import type { Request } from "express";
 import pg from "pg";
-import { forPrincipal, type Principal } from "./db/store.js";
+import {
+  adaptDrizzleDatabase,
+  normalizeTimestamp,
+  parseDatabaseConfig,
+  type DatabaseAdapter,
+} from "./db/adapter.js";
+import {
+  encodePaginationCursor,
+  forPrincipal,
+  MAX_PAGE_SIZE,
+  type Principal,
+  validatePagination,
+} from "./db/store.js";
 import { calculateMaintenanceDue, MAX_INTERVAL_MONTHS } from "./maintenance.js";
 
 type MotorcycleRow = Record<string, unknown>;
+type PaginationInput = {
+  limit?: number | null;
+  cursor?: string | null;
+};
+
+function validatedPagination(
+  pagination: PaginationInput | undefined,
+  cursorLength: 2 | 3,
+) {
+  try {
+    validatePagination(pagination, cursorLength);
+    return pagination;
+  } catch {
+    throw new BadRequestException();
+  }
+}
+
 type ApiContext = {
   req: Request;
   principal?: Principal;
@@ -70,11 +100,24 @@ export function validateAuthConfig(env: NodeJS.ProcessEnv) {
 
 @Injectable()
 export class Database implements OnApplicationShutdown {
-  readonly pool = new pg.Pool({
-    connectionString: process.env.DATABASE_URL,
-    connectionTimeoutMillis: 2000,
-  });
-  readonly db = drizzle(this.pool);
+  readonly pool: pg.Pool;
+  readonly db: NodePgDatabase;
+  readonly adapter: DatabaseAdapter;
+
+  constructor() {
+    const config = parseDatabaseConfig(process.env);
+    if (config.mode !== "tcp") {
+      throw new Error(
+        "Data API is available to the migration runner and adapter tests only",
+      );
+    }
+    this.pool = new pg.Pool({
+      connectionString: config.url,
+      connectionTimeoutMillis: 2000,
+    });
+    this.db = drizzle(this.pool);
+    this.adapter = adaptDrizzleDatabase(this.db);
+  }
 
   async onApplicationShutdown() {
     await this.pool.end();
@@ -136,20 +179,25 @@ export class AuthGuard implements CanActivate {
 export class MotorcyclesService {
   constructor(private readonly database: Database) {}
 
-  list(principal: Principal, includeArchived = false) {
-    return forPrincipal(this.database.db, principal)
-      .listMotorcycles(includeArchived)
+  list(
+    principal: Principal,
+    includeArchived = false,
+    pagination?: PaginationInput,
+  ) {
+    pagination = validatedPagination(pagination, 2);
+    return forPrincipal(this.database.adapter, principal)
+      .listMotorcycles(includeArchived, pagination)
       .then((records) => records.map(motorcycleResult));
   }
 
   get(principal: Principal, id: string) {
-    return forPrincipal(this.database.db, principal)
+    return forPrincipal(this.database.adapter, principal)
       .get("motorcycles", id)
       .then((record) => (record ? motorcycleResult(record) : null));
   }
 
   async create(principal: Principal, name: string, vin?: string | null) {
-    const record = await forPrincipal(this.database.db, principal).create(
+    const record = await forPrincipal(this.database.adapter, principal).create(
       "motorcycles",
       { name, vin },
     );
@@ -160,7 +208,7 @@ export class MotorcyclesService {
     if (!input || Object.values(input).every((value) => value === undefined)) {
       throw new BadRequestException();
     }
-    const record = await forPrincipal(this.database.db, principal).update(
+    const record = await forPrincipal(this.database.adapter, principal).update(
       "motorcycles",
       id,
       input,
@@ -170,7 +218,7 @@ export class MotorcyclesService {
 
   async archive(principal: Principal, id: string) {
     const record = await forPrincipal(
-      this.database.db,
+      this.database.adapter,
       principal,
     ).archiveMotorcycle(id, true);
     return record ? motorcycleResult(record) : null;
@@ -178,14 +226,17 @@ export class MotorcyclesService {
 
   async restore(principal: Principal, id: string) {
     const record = await forPrincipal(
-      this.database.db,
+      this.database.adapter,
       principal,
     ).archiveMotorcycle(id, false);
     return record ? motorcycleResult(record) : null;
   }
 
   delete(principal: Principal, id: string) {
-    return forPrincipal(this.database.db, principal).delete("motorcycles", id);
+    return forPrincipal(this.database.adapter, principal).delete(
+      "motorcycles",
+      id,
+    );
   }
 }
 
@@ -193,17 +244,22 @@ export class MotorcyclesService {
 export class OdometerService {
   constructor(private readonly database: Database) {}
 
-  async history(principal: Principal, motorcycleId: string) {
+  async history(
+    principal: Principal,
+    motorcycleId: string,
+    pagination?: PaginationInput,
+  ) {
+    pagination = validatedPagination(pagination, 3);
     const readings = await forPrincipal(
-      this.database.db,
+      this.database.adapter,
       principal,
-    ).odometerHistory(motorcycleId);
+    ).odometerHistory(motorcycleId, pagination);
     return readings.map(odometerResult);
   }
 
   async add(principal: Principal, input: CreateOdometerReadingInput) {
     const reading = await forPrincipal(
-      this.database.db,
+      this.database.adapter,
       principal,
     ).addOdometerReading(input);
     return reading ? odometerResult(reading) : null;
@@ -211,7 +267,7 @@ export class OdometerService {
 
   async correct(principal: Principal, input: CorrectOdometerReadingInput) {
     const reading = await forPrincipal(
-      this.database.db,
+      this.database.adapter,
       principal,
     ).correctOdometerReading({
       readingId: input.readingId,
@@ -227,9 +283,11 @@ export class OdometerService {
 export class MaintenanceService {
   constructor(private readonly database: Database) {}
 
-  async listRules(principal: Principal) {
-    const records = await forPrincipal(this.database.db, principal).list(
+  async listRules(principal: Principal, pagination?: PaginationInput) {
+    pagination = validatedPagination(pagination, 2);
+    const records = await forPrincipal(this.database.adapter, principal).list(
       "maintenanceTemplates",
+      pagination,
     );
     return records.map(maintenanceTemplateResult);
   }
@@ -238,7 +296,7 @@ export class MaintenanceService {
     if (input.intervalKm == null && input.intervalMonths == null) {
       throw new BadRequestException();
     }
-    const record = await forPrincipal(this.database.db, principal).create(
+    const record = await forPrincipal(this.database.adapter, principal).create(
       "maintenanceTemplates",
       input,
     );
@@ -253,7 +311,7 @@ export class MaintenanceService {
     if (Object.values(input).every((value) => value === undefined)) {
       throw new BadRequestException();
     }
-    const store = forPrincipal(this.database.db, principal);
+    const store = forPrincipal(this.database.adapter, principal);
     const existing = await store.get("maintenanceTemplates", id);
     if (!existing) return null;
     const intervalKm =
@@ -274,22 +332,27 @@ export class MaintenanceService {
   }
 
   deleteRule(principal: Principal, id: string) {
-    return forPrincipal(this.database.db, principal).delete(
+    return forPrincipal(this.database.adapter, principal).delete(
       "maintenanceTemplates",
       id,
     );
   }
 
-  async history(principal: Principal, motorcycleId: string) {
+  async history(
+    principal: Principal,
+    motorcycleId: string,
+    pagination?: PaginationInput,
+  ) {
+    pagination = validatedPagination(pagination, 3);
     const rows = await forPrincipal(
-      this.database.db,
+      this.database.adapter,
       principal,
-    ).maintenanceHistory(motorcycleId);
+    ).maintenanceHistory(motorcycleId, pagination);
     return rows.map(maintenanceEventResult);
   }
 
   async complete(principal: Principal, input: CompleteMaintenanceInput) {
-    const store = forPrincipal(this.database.db, principal);
+    const store = forPrincipal(this.database.adapter, principal);
     const motorcycle = await store.get("motorcycles", input.motorcycleId);
     if (!motorcycle || motorcycle.archived_at !== null) return null;
     if (
@@ -302,14 +365,26 @@ export class MaintenanceService {
     return record ? maintenanceEventResult(record) : null;
   }
 
-  async schedule(principal: Principal, motorcycleId: string) {
-    const store = forPrincipal(this.database.db, principal);
+  async schedule(
+    principal: Principal,
+    motorcycleId: string,
+    pagination?: PaginationInput,
+  ) {
+    pagination = validatedPagination(pagination, 2);
+    const store = forPrincipal(this.database.adapter, principal);
     const motorcycle = await store.get("motorcycles", motorcycleId);
     if (!motorcycle || motorcycle.archived_at !== null) return [];
     const asOf = new Date();
     const [rules, history, currentKilometers] = await Promise.all([
-      store.list("maintenanceTemplates"),
-      store.maintenanceHistory(motorcycleId),
+      store.list("maintenanceTemplates", pagination),
+      this.allPages(
+        (cursor) =>
+          store.maintenanceHistory(motorcycleId, {
+            cursor,
+            limit: MAX_PAGE_SIZE,
+          }),
+        (row) => recordCursor(row, "performed_at", true),
+      ),
       store.currentOdometer(motorcycleId, asOf),
     ]);
     return rules.map((record) => {
@@ -327,8 +402,23 @@ export class MaintenanceService {
       return {
         ...due,
         nextDueKilometers: due.nextDueKilometers?.toString() ?? null,
+        cursor: recordCursor(record, "created_at"),
       };
     });
+  }
+
+  private async allPages<T extends Record<string, unknown>>(
+    load: (cursor?: string) => Promise<T[]>,
+    cursorFor: (record: T) => string,
+  ) {
+    const records: T[] = [];
+    let cursor: string | undefined;
+    while (true) {
+      const page = await load(cursor);
+      records.push(...page);
+      if (page.length < MAX_PAGE_SIZE) return records;
+      cursor = cursorFor(page[page.length - 1]);
+    }
   }
 }
 
@@ -337,12 +427,14 @@ function maintenanceTemplateResult(record: Record<string, unknown>): {
   name: string;
   intervalKm: number | null;
   intervalMonths: number | null;
+  cursor: string;
 } {
   return {
     id: record.id as string,
     name: record.name as string,
     intervalKm: record.interval_km as number | null,
     intervalMonths: record.interval_months as number | null,
+    cursor: recordCursor(record, "created_at"),
   };
 }
 
@@ -354,12 +446,35 @@ function maintenanceEventResult(record: Record<string, unknown>) {
     description: record.description,
     performedAt: timestampResult(record.performed_at),
     kilometers: record.kilometers,
+    cursor: recordCursor(record, "performed_at", true),
   };
 }
 
 function timestampResult(value: unknown) {
   const parsed = value instanceof Date ? value : new Date(String(value));
   return parsed.toISOString();
+}
+
+function timestampCursorValue(value: unknown) {
+  if (!(value instanceof Date) && typeof value !== "string") {
+    throw new Error("Invalid database timestamp");
+  }
+  return normalizeTimestamp(value);
+}
+
+function recordCursor(
+  record: Record<string, unknown>,
+  timestampField: string,
+  history = false,
+) {
+  const createdAt = timestampCursorValue(record.created_at);
+  return history
+    ? encodePaginationCursor([
+        timestampCursorValue(record[timestampField]),
+        createdAt,
+        record.id as string,
+      ])
+    : encodePaginationCursor([createdAt, record.id as string]);
 }
 
 function motorcycleResult(record: Record<string, unknown>) {
@@ -370,6 +485,7 @@ function motorcycleResult(record: Record<string, unknown>) {
     vin: record.vin,
     archivedAt:
       archivedAt instanceof Date ? archivedAt.toISOString() : archivedAt,
+    cursor: recordCursor(record, "created_at"),
   };
 }
 
@@ -381,6 +497,7 @@ function odometerResult(record: Record<string, unknown>) {
     recordedAt: timestampResult(record.recorded_at),
     correctionOfId: record.correction_of_id,
     correctionReason: record.correction_reason,
+    cursor: recordCursor(record, "recorded_at", true),
   };
 }
 
@@ -397,6 +514,9 @@ class Motorcycle {
 
   @Field(() => String, { nullable: true })
   archivedAt!: string | null;
+
+  @Field()
+  cursor!: string;
 }
 
 @InputType()
@@ -451,6 +571,9 @@ class OdometerReading {
 
   @Field(() => String, { nullable: true })
   correctionReason!: string | null;
+
+  @Field()
+  cursor!: string;
 }
 
 @InputType()
@@ -506,6 +629,9 @@ class MaintenanceTemplate {
 
   @Field(() => Int, { nullable: true })
   intervalMonths!: number | null;
+
+  @Field()
+  cursor!: string;
 }
 
 @ObjectType()
@@ -527,6 +653,9 @@ class MaintenanceEvent {
 
   @Field(() => Int, { nullable: true })
   kilometers!: number | null;
+
+  @Field()
+  cursor!: string;
 }
 
 @ObjectType()
@@ -560,6 +689,9 @@ class MaintenanceDue {
 
   @Field(() => [String])
   dueBy!: string[];
+
+  @Field()
+  cursor!: string;
 }
 
 @InputType()
@@ -647,9 +779,16 @@ class MotorcyclesResolver {
   motorcyclesList(
     @Args("includeArchived", { type: () => Boolean, nullable: true })
     includeArchived: boolean | undefined,
+    @Args("limit", { type: () => Int, nullable: true })
+    limit: number | undefined,
+    @Args("cursor", { type: () => String, nullable: true })
+    cursor: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.motorcycles.list(context.principal!, includeArchived ?? false);
+    return this.motorcycles.list(context.principal!, includeArchived ?? false, {
+      limit,
+      cursor,
+    });
   }
 
   @Query(() => Motorcycle, { nullable: true })
@@ -721,9 +860,16 @@ class OdometerResolver {
   odometerReadings(
     @Args("motorcycleId", { type: () => ID }, new ParseUUIDPipe())
     motorcycleId: string,
+    @Args("limit", { type: () => Int, nullable: true })
+    limit: number | undefined,
+    @Args("cursor", { type: () => String, nullable: true })
+    cursor: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.odometer.history(context.principal!, motorcycleId);
+    return this.odometer.history(context.principal!, motorcycleId, {
+      limit,
+      cursor,
+    });
   }
 
   @Mutation(() => OdometerReading, { nullable: true })
@@ -748,26 +894,46 @@ class MaintenanceResolver {
   constructor(private readonly maintenance: MaintenanceService) {}
 
   @Query(() => [MaintenanceTemplate])
-  maintenanceTemplates(@Context() context: ApiContext) {
-    return this.maintenance.listRules(context.principal!);
+  maintenanceTemplates(
+    @Args("limit", { type: () => Int, nullable: true })
+    limit: number | undefined,
+    @Args("cursor", { type: () => String, nullable: true })
+    cursor: string | undefined,
+    @Context() context: ApiContext,
+  ) {
+    return this.maintenance.listRules(context.principal!, { limit, cursor });
   }
 
   @Query(() => [MaintenanceEvent])
   maintenanceHistory(
     @Args("motorcycleId", { type: () => ID }, new ParseUUIDPipe())
     motorcycleId: string,
+    @Args("limit", { type: () => Int, nullable: true })
+    limit: number | undefined,
+    @Args("cursor", { type: () => String, nullable: true })
+    cursor: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.maintenance.history(context.principal!, motorcycleId);
+    return this.maintenance.history(context.principal!, motorcycleId, {
+      limit,
+      cursor,
+    });
   }
 
   @Query(() => [MaintenanceDue])
   maintenanceSchedule(
     @Args("motorcycleId", { type: () => ID }, new ParseUUIDPipe())
     motorcycleId: string,
+    @Args("limit", { type: () => Int, nullable: true })
+    limit: number | undefined,
+    @Args("cursor", { type: () => String, nullable: true })
+    cursor: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.maintenance.schedule(context.principal!, motorcycleId);
+    return this.maintenance.schedule(context.principal!, motorcycleId, {
+      limit,
+      cursor,
+    });
   }
 
   @Mutation(() => MaintenanceTemplate)

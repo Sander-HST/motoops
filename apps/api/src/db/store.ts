@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
+import type { DatabaseAdapter } from "./adapter.js";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(255);
@@ -9,6 +9,77 @@ const kilometers = z.number().int().min(0).max(2147483647);
 const positiveInt = z.number().int().min(1).max(2147483647);
 const maxIntervalMonths = 12000;
 const instant = z.iso.datetime({ offset: true });
+export const MAX_PAGE_SIZE = 100;
+const pageSizeSchema = z.number().int().min(1).max(MAX_PAGE_SIZE);
+const cursorSchema = z.string().min(1).max(512);
+const timestampSchema = z.iso.datetime({ offset: true });
+const decodedCursorSchema = z.union([
+  z.tuple([timestampSchema, id]),
+  z.tuple([timestampSchema, timestampSchema, id]),
+]);
+
+type Pagination = {
+  limit?: number | null;
+  cursor?: string | null;
+};
+
+function parsePagination({ limit, cursor }: Pagination = {}) {
+  const pageSize = limit == null ? MAX_PAGE_SIZE : pageSizeSchema.parse(limit);
+  const position =
+    cursor == null
+      ? null
+      : (() => {
+          const parsed = cursorSchema.parse(cursor);
+          let decoded: unknown;
+          try {
+            decoded = JSON.parse(
+              Buffer.from(parsed, "base64url").toString("utf8"),
+            );
+          } catch {
+            throw new Error("Invalid pagination cursor");
+          }
+          return decodedCursorSchema.parse(decoded);
+        })();
+  return { limit: pageSize, position };
+}
+
+export function encodePaginationCursor(
+  position: [string, string] | [string, string, string],
+) {
+  const parsed = decodedCursorSchema.parse(position);
+  return Buffer.from(JSON.stringify(parsed)).toString("base64url");
+}
+
+function cursorAfter(createdAt: string, recordId: string) {
+  return sql`and (created_at, id) > (${createdAt}::timestamptz, ${recordId}::uuid)`;
+}
+
+function cursorAfterHistory(
+  timestampColumn: "recorded_at" | "performed_at",
+  timestamp: string,
+  createdAt: string,
+  recordId: string,
+) {
+  return sql`and (${sql.identifier(timestampColumn)}, created_at, id) >
+    (${timestamp}::timestamptz, ${createdAt}::timestamptz, ${recordId}::uuid)`;
+}
+
+function validateCursorShape(
+  position: [string, string] | [string, string, string] | null,
+  length: 2 | 3,
+) {
+  if (position && position.length !== length) {
+    throw new Error("Invalid pagination cursor");
+  }
+}
+
+export function validatePagination(
+  pagination: Pagination | undefined,
+  cursorLength: 2 | 3,
+) {
+  const { position } = parsePagination(pagination);
+  validateCursorShape(position, cursorLength);
+}
 
 const entities = {
   motorcycles: {
@@ -97,7 +168,7 @@ export type Entity = keyof typeof entities;
 export type Principal = { userId: string };
 
 // Only call this with a principal verified by the external authentication boundary.
-export function forPrincipal(db: NodePgDatabase, principal: Principal) {
+export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
   const ownerId = z.object({ userId: id }).strict().parse(principal).userId;
 
   function definition(entity: Entity) {
@@ -143,23 +214,31 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
       `);
       return result.rows[0];
     },
-    async list(entity: Entity) {
+    async list(entity: Entity, pagination?: Pagination) {
       const def = definition(entity);
+      const { limit, position } = parsePagination(pagination);
+      validateCursorShape(position, 2);
       const result = await db.execute(sql`
         select * from ${sql.identifier(def.table)}
         where owner_id = ${ownerId}
         ${entity === "motorcycles" ? sql`and archived_at is null` : sql``}
+        ${position ? cursorAfter(position[0], position[1]) : sql``}
         order by created_at, id
+        limit ${limit}
       `);
       return result.rows;
     },
-    async listMotorcycles(includeArchived = false) {
+    async listMotorcycles(includeArchived = false, pagination?: Pagination) {
       const include = z.boolean().parse(includeArchived);
+      const { limit, position } = parsePagination(pagination);
+      validateCursorShape(position, 2);
       const result = await db.execute(sql`
         select * from motorcycles
         where owner_id = ${ownerId}
           and (${include} or archived_at is null)
+          ${position ? cursorAfter(position[0], position[1]) : sql``}
         order by created_at, id
+        limit ${limit}
       `);
       return result.rows;
     },
@@ -254,21 +333,49 @@ export function forPrincipal(db: NodePgDatabase, principal: Principal) {
       `);
       return result.rows[0] ?? null;
     },
-    async odometerHistory(motorcycleId: string) {
+    async odometerHistory(motorcycleId: string, pagination?: Pagination) {
       const parsedId = id.parse(motorcycleId);
+      const { limit, position } = parsePagination(pagination);
+      validateCursorShape(position, 3);
+      const historyPosition = position as [string, string, string] | null;
       const result = await db.execute(sql`
         select * from odometer_readings
         where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
+          ${
+            historyPosition
+              ? cursorAfterHistory(
+                  "recorded_at",
+                  historyPosition[0],
+                  historyPosition[1],
+                  historyPosition[2],
+                )
+              : sql``
+          }
         order by recorded_at, created_at, id
+        limit ${limit}
       `);
       return result.rows;
     },
-    async maintenanceHistory(motorcycleId: string) {
+    async maintenanceHistory(motorcycleId: string, pagination?: Pagination) {
       const parsedId = id.parse(motorcycleId);
+      const { limit, position } = parsePagination(pagination);
+      validateCursorShape(position, 3);
+      const historyPosition = position as [string, string, string] | null;
       const result = await db.execute(sql`
         select * from maintenance_events
         where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
+          ${
+            historyPosition
+              ? cursorAfterHistory(
+                  "performed_at",
+                  historyPosition[0],
+                  historyPosition[1],
+                  historyPosition[2],
+                )
+              : sql``
+          }
         order by performed_at, created_at, id
+        limit ${limit}
       `);
       return result.rows;
     },
