@@ -51,7 +51,7 @@ export function validateAuthConfig(
     !match ||
     match[1] !== match[2] ||
     !/^[A-Za-z0-9]{1,128}$/.test(clientId) ||
-    !/^[A-Za-z0-9._~-]+\/[A-Za-z0-9._~-]+$/.test(requiredScope)
+    requiredScope !== "torquetend/access"
   ) {
     throw new Error("Invalid Cognito authentication configuration");
   }
@@ -112,6 +112,13 @@ export async function provisionCognitoPrincipal(
   issuer: string,
   subject: string,
 ): Promise<Principal> {
+  const found = await database.execute(sql`
+    select user_id from cognito_identities
+    where issuer = ${issuer} and subject = ${subject}
+  `);
+  if (typeof found.rows[0]?.user_id === "string") {
+    return { userId: found.rows[0].user_id };
+  }
   return database.transaction(async (tx) => {
     const id = randomUUID();
     await tx.execute(

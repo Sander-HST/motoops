@@ -46,7 +46,7 @@ React → GraphQL / NestJS → application services → Drizzle → PostgreSQL
 
 Production database direction: Aurora PostgreSQL Serverless v2 Standard, one private writer, 0–1 ACU, 10-minute idle auto-pause and RDS Data API. Local development keeps PostgreSQL 17 with a TCP connection.
 
-This decision is accepted as an architectural direction. Exact Aurora version, real Data API compatibility, cost assumptions and deployment readiness remain to be validated. Production authentication remains unimplemented; AWS provisioning and deployment are not approved by this decision.
+This decision is accepted as an architectural direction. The Cognito verification boundary is implemented and tested offline, but production integration, exact Aurora version, real Data API compatibility, cost assumptions and deployment readiness remain to be validated. AWS provisioning and deployment are not approved by this decision.
 
 ## Architecture decision records
 

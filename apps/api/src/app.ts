@@ -104,6 +104,15 @@ export class Database implements OnApplicationShutdown {
 
   constructor() {
     const config = parseDatabaseConfig(process.env);
+    if (
+      config.mode === "tcp" &&
+      (process.env.NODE_ENV === "production" ||
+        process.env.AWS_LAMBDA_FUNCTION_NAME ||
+        process.env.AWS_LAMBDA_RUNTIME_API ||
+        process.env.AWS_EXECUTION_ENV?.startsWith("AWS_Lambda"))
+    ) {
+      throw new Error("TCP database is local only");
+    }
     if (config.mode !== "tcp") {
       throw new Error(
         "Data API is available to the migration runner and adapter tests only",
