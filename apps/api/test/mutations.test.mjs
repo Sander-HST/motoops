@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import process from "node:process";
 import { test } from "node:test";
+import { setTimeout } from "node:timers";
 import { fileURLToPath, URL } from "node:url";
 import pg from "pg";
 import { createConfiguredDatabase } from "../dist/db/adapter.js";
