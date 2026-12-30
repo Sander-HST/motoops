@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -25,6 +26,42 @@ export const users = pgTable("users", {
   ...audit(),
 });
 
+export const cognitoIdentities = pgTable(
+  "cognito_identities",
+  {
+    issuer: text("issuer").notNull(),
+    subject: text("subject").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [unique().on(t.issuer, t.subject)],
+);
+
+export const mutationOperations = pgTable(
+  "mutation_operations",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    operation: text("operation").notNull(),
+    clientKey: text("client_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    unique().on(t.ownerId, t.operation, t.clientKey),
+    check(
+      "mutation_operations_key_length",
+      sql`length(${t.clientKey}) between 1 and 128`,
+    ),
+  ],
+);
+
 const owned = () => ({
   id: uuid("id").defaultRandom().primaryKey(),
   ownerId: uuid("owner_id")
@@ -39,6 +76,7 @@ export const motorcycles = pgTable(
     ...owned(),
     name: text("name").notNull(),
     vin: text("vin"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
   (t) => [
     unique().on(t.ownerId, t.id),
@@ -53,13 +91,24 @@ export const odometerReadings = pgTable(
     motorcycleId: uuid("motorcycle_id").notNull(),
     kilometers: integer("kilometers").notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    correctionOfId: uuid("correction_of_id"),
+    correctionReason: text("correction_reason"),
   },
   (t) => [
     foreignKey({
       columns: [t.ownerId, t.motorcycleId],
       foreignColumns: [motorcycles.ownerId, motorcycles.id],
     }).onDelete("cascade"),
+    unique().on(t.ownerId, t.motorcycleId, t.id),
+    foreignKey({
+      columns: [t.ownerId, t.motorcycleId, t.correctionOfId],
+      foreignColumns: [t.ownerId, t.motorcycleId, t.id],
+    }),
     check("odometer_kilometers_nonnegative", sql`${t.kilometers} >= 0`),
+    check(
+      "odometer_correction_reason_consistency",
+      sql`(${t.correctionOfId} is null and ${t.correctionReason} is null) or (${t.correctionOfId} is not null and length(trim(${t.correctionReason})) > 0)`,
+    ),
   ],
 );
 

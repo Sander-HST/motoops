@@ -8,6 +8,27 @@
       "when": 1798447258468,
       "tag": "0000_lazy_maelstrom",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798451783706,
+      "tag": "0001_faithful_stranger",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798627043743,
+      "tag": "0002_nice_infant_terrible",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798627889789,
+      "tag": "0003_cultured_valkyrie",
+      "breakpoints": true
     }
   ]
 }

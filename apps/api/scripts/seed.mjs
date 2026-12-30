@@ -27,7 +27,7 @@ try {
       (item) => item.motorcycle_id === bike.id,
     )
   ) {
-    await store.create("odometerReadings", {
+    await store.addOdometerReading({
       motorcycleId: bike.id,
       kilometers: 12000,
       recordedAt: "2025-01-01T00:00:00Z",

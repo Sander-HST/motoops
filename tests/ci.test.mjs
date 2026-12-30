@@ -38,6 +38,11 @@ test("CI runs the workspace and security gates on pull requests", async () => {
   }
   assert.match(workflow, /github\/codeql-action\/init@[a-f0-9]{40}/);
   assert.match(workflow, /github\/codeql-action\/analyze@[a-f0-9]{40}/);
+  assert.match(
+    workflow,
+    /- run: corepack pnpm build\n {6}- run: corepack pnpm audit --audit-level high\n {6}- uses: actions\/upload-artifact@[a-f0-9]{40}[^\n]*\n {8}with:\n {10}name: web-preview-\$\{\{ github\.sha \}\}\n {10}path: apps\/web\/dist\/\n {10}if-no-files-found: error\n {10}retention-days: 7\n/,
+  );
+  assert.doesNotMatch(workflow, /id-token: write|configure-aws-credentials/);
   assert.doesNotMatch(workflow, /pull_request_target|terraform apply/);
   for (const action of workflow.matchAll(/- uses: ([^\s]+)/g)) {
     assert.match(action[1], /@[a-f0-9]{40}$/);

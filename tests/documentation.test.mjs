@@ -4,29 +4,33 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 test("architecture and agent guidance link to each other", async () => {
-  const [readme, agents] = await Promise.all([
+  const [readme, agents, architecture] = await Promise.all([
     readFile(new URL("../README.md", import.meta.url), "utf8"),
     readFile(new URL("../AGENTS.md", import.meta.url), "utf8"),
+    readFile(new URL("../docs/architecture.md", import.meta.url), "utf8"),
   ]);
 
   assert.match(readme, /\]\(AGENTS\.md\)/);
-  assert.match(agents, /\]\(README\.md#architecture\)/);
+  assert.match(agents, /\]\(docs\/architecture\.md\)/);
+  assert.match(readme, /\]\(docs\/architecture\.md\)/);
+  assert.match(architecture, /\]\(\.\.\/AGENTS\.md\)/);
+  assert.match(architecture, /\]\(aws-hosting\.md\)/);
   assert.match(readme, /^## Architecture$/m);
   assert.match(readme, /^## Architecture decision records$/m);
 });
 
-test("AWS decision record captures the proposed architecture and approval gates", async () => {
-  const readme = await readFile(
-    new URL("../README.md", import.meta.url),
+test("AWS decision record captures the selected database and approval gates", async () => {
+  const adr = await readFile(
+    new URL("../docs/aws-hosting.md", import.meta.url),
     "utf8",
   );
-  const adr = readme.split(
-    "### ADR 006: AWS hosting, region, cost and operations",
-  )[1];
 
-  assert.ok(adr, "ADR 006 is present");
+  assert.match(adr, /^# ADR 006: AWS hosting, region, cost and operations$/m);
+  assert.match(adr, /\]\(aurora-validation\.md\)/);
   for (const requirement of [
-    "Proposed; explicit owner approval is required before provisioning",
+    "Database selection accepted by the owner on 2026-12-28",
+    "Explicit owner approval is required before provisioning",
+    "remaining hosting",
     "eu-west-1",
     "Lambda",
     "API Gateway HTTP API",
@@ -62,6 +66,32 @@ test("AWS decision record captures the proposed architecture and approval gates"
     "Before creating any AWS resource",
     "do not provision resources",
     "terraform apply",
+  ]) {
+    assert.ok(adr.includes(requirement), requirement);
+  }
+});
+
+test("deployment contract identifies B02a and blocks premature deployment", async () => {
+  const adr = await readFile(
+    new URL("../docs/aws-hosting.md", import.meta.url),
+    "utf8",
+  );
+  for (const requirement of [
+    "I02 remains plan-only",
+    "B02a owns the Lambda bootstrap",
+    "nodejs24.x",
+    "lambda.handler",
+    "payload format version 2.0",
+    "Authorization Code with PKCE",
+    "torquetend/access",
+    "token_use=access",
+    "verified issuer and subject",
+    "without a TCP fallback",
+    "terraform init -backend=false",
+    "this repository cannot meaningfully run Terraform validation or a PR plan",
+    "Authenticated deployment and smoke tests are currently blocked",
+    "Never blindly retry",
+    "No live provisioning",
   ]) {
     assert.ok(adr.includes(requirement), requirement);
   }
