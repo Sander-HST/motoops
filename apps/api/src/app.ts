@@ -63,6 +63,12 @@ import {
 } from "./db/store.js";
 import { calculateMaintenanceDue, MAX_INTERVAL_MONTHS } from "./maintenance.js";
 import { MutationBoundary } from "./mutations.js";
+import {
+  createCognitoAuthenticator,
+  isLocalMock,
+  validateAuthConfig,
+} from "./auth.js";
+export { validateAuthConfig } from "./auth.js";
 
 type MotorcycleRow = Record<string, unknown>;
 type PaginationInput = {
@@ -89,15 +95,6 @@ type ApiContext = {
 };
 
 const Public = () => SetMetadata("public", true);
-
-export function validateAuthConfig(env: NodeJS.ProcessEnv) {
-  if (env.AUTH_MODE && env.AUTH_MODE !== "mock") {
-    throw new Error("Unsupported AUTH_MODE");
-  }
-  if (env.AUTH_MODE === "mock" && env.NODE_ENV !== "development") {
-    throw new Error("Mock authentication requires NODE_ENV=development");
-  }
-}
 
 @Injectable()
 export class Database implements OnApplicationShutdown {
@@ -127,13 +124,20 @@ export class Database implements OnApplicationShutdown {
 
 @Injectable()
 export class AuthService {
+  private cognito?: ReturnType<typeof createCognitoAuthenticator>;
   constructor(private readonly database: Database) {}
 
   async authenticate(req: Request): Promise<Principal> {
-    if (
-      process.env.NODE_ENV !== "development" ||
-      process.env.AUTH_MODE !== "mock"
-    ) {
+    if (process.env.AUTH_MODE === "cognito") {
+      const config = validateAuthConfig(process.env);
+      if (!config) throw new UnauthorizedException();
+      this.cognito ??= createCognitoAuthenticator(
+        config,
+        this.database.adapter,
+      );
+      return this.cognito(req.headers.authorization);
+    }
+    if (!isLocalMock(process.env)) {
       throw new UnauthorizedException();
     }
     const subject = req.headers["x-dev-user"];
@@ -489,7 +493,7 @@ export class MaintenanceService {
 }
 
 function requireDevelopmentMutation() {
-  if (process.env.NODE_ENV !== "development") {
+  if (!isLocalMock(process.env)) {
     throw new ServiceUnavailableException();
   }
 }

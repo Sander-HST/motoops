@@ -15,7 +15,7 @@ Browser (apps/web) --> GraphQL API (apps/api) --> application services --> Drizz
 
 Authentication establishes a verified principal at each external entry point. Application services authorize that principal and validate operations regardless of caller. User-owned records and relationships must be scoped to the principal on create, read, update, and delete, including lookups by ID, nested fields, loaders, and tool calls. Ownership comes from the authenticated context, never a client-supplied user ID. Reject unauthorized operations without exposing another user's data. Explicitly public operations such as health checks must be identified separately.
 
-Production authentication, assistant tools, MCP, and deployment are **not implemented**. Motorcycle and maintenance application services use the principal-scoped database repository; the repository itself cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
+The Cognito access-token boundary is implemented and tested offline, but production transport integration, assistant tools, MCP, and deployment are **not implemented**. Motorcycle and maintenance application services use the principal-scoped database repository; the repository itself cannot authenticate its caller. Each external entry point and application service must include validation and permission tests at its boundary and isolation tests using at least two users.
 
 ## Architecture decision records
 
@@ -39,8 +39,8 @@ Accepted decisions guide implementation; neither an accepted ADR nor a PR review
 
 - **Status:** Accepted.
 - **Context:** Motorcycle and maintenance data is private to its owner.
-- **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; production identity verification and session implementation remain outstanding; Cognito is the proposed provider in ADR 006.
-- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. Only the explicit development mock is implemented; production identity verification remains outstanding, and repository isolation depends on its caller providing a verified principal.
+- **Decision:** Verify credentials at each external boundary and pass a trusted principal to application services. Enforce authorization and input validation in shared services, not only in the UI or transport. A development-only mock identity must be explicitly configured and impossible to enable in production; Cognito is the provider in ADR 006.
+- **Consequences:** Unauthenticated and unauthorized requests must fail closed. Test missing or invalid credentials, malformed input, and cross-user access across all entry points. The Cognito verifier and principal mapping are implemented independently of the future production transport; session and deployment integration remain outstanding, and repository isolation depends on its caller providing a verified principal.
 
 ### ADR 004: Shared services for assistant and MCP
 

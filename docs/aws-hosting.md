@@ -45,7 +45,7 @@ For comparison, price the fallback with the same non-database usage, excluding A
 
 ## Deployment integration contract
 
-The following is a design contract, not an implemented or validated deployment. I02 remains plan-only; B02a owns the Lambda bootstrap, production authentication and Data API adapter. This repository currently has no Terraform configuration, Lambda handler, production identity verification or production Data API adapter. The CI web preview artifact is not an approved release. Do not deploy the current API, silently fall back to local PostgreSQL, or treat a successful build or Terraform validation as production readiness. No live provisioning, `terraform apply`, production deployment or PR merge is authorized by this contract.
+The following is a design contract, not an implemented or validated deployment. I02 remains plan-only; B02a owns the Lambda bootstrap, production authentication and Data API adapter. The verifier, principal mapping and adapter exist and are tested offline; this repository has no Terraform configuration, Lambda handler or integrated production HTTP path. The CI web preview artifact is not an approved release. Do not deploy the current API, silently fall back to local PostgreSQL, or treat a successful build or Terraform validation as production readiness. No live provisioning, `terraform apply`, production deployment or PR merge is authorized by this contract.
 
 ### Runtime and identity
 

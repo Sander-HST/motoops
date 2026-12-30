@@ -4,6 +4,7 @@ import { GraphQLError } from "graphql";
 import { z } from "zod";
 import type { DatabaseAdapter } from "./db/adapter.js";
 import type { Principal } from "./db/store.js";
+import { isLocalMock } from "./auth.js";
 
 const id = z.uuid().transform((value) => value.toLowerCase());
 const name = z.string().trim().min(1).max(255);
@@ -74,7 +75,7 @@ export class MutationBoundary {
     const parsed = schemas[operation].safeParse(input);
     if (!parsed.success) throw error("BAD_USER_INPUT", "Invalid request");
     const canonical = parsed.data as I;
-    if (key == null && process.env.NODE_ENV === "development") {
+    if (key == null && isLocalMock(process.env)) {
       return perform(this.db, canonical);
     }
     if (key == null)
