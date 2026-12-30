@@ -1,0 +1,21 @@
+query MotorcyclesList($cursor: String, $limit: Int) {
+  motorcyclesList(cursor: $cursor, limit: $limit) {
+    id
+    name
+    cursor
+  }
+}
+
+query Motorcycle($id: ID!) {
+  motorcycle(id: $id) {
+    id
+    name
+  }
+}
+
+mutation CreateMotorcycle($input: CreateMotorcycleInput!) {
+  createMotorcycle(input: $input) {
+    id
+    name
+  }
+}

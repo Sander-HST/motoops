@@ -12,6 +12,7 @@ corepack pnpm lint
 corepack pnpm format:check
 corepack pnpm typecheck
 corepack pnpm test
+corepack pnpm test:e2e
 corepack pnpm build
 corepack pnpm package:lambda-preview
 ```
@@ -21,7 +22,13 @@ Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the comma
 
 `corepack pnpm package:lambda-preview` builds the existing API and stages its compiled `dist/` modules, production dependency closure, ESM package metadata, and Drizzle migration files into `artifacts/non-deployable-lambda-preview/torque-tend-api-NON-DEPLOYABLE-preview.zip`. The adjacent manifest and `.sha256` file record the source commit, pinned Node.js/pnpm versions, file hashes, and an explicit `deployable: false`/`lambda_handler: null` status. The command uses `pnpm deploy --prod --legacy` to support this workspace's current pnpm configuration. Its ZIP uses sorted paths, fixed 1980 timestamps, and deterministic Node zlib compression; the packaging regression test rebuilds it and compares the ZIP hash. Generated files are ignored. This is a package-layout preview only: it includes no Lambda handler or HTTP event adapter, must not be deployed or promoted, and does not change the production HTTP startup guard.
 
-The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `packages/contracts` is a TypeScript skeleton, and `infrastructure` is reserved for future infrastructure code.
+The web app has protected routes, session lifecycle UX and generated GraphQL operation types. Its garage displays the authenticated user's motorcycle list; maintenance remains a placeholder. Browser route protection is a user-experience boundary, not API authorization. `packages/contracts` is reserved for shared contracts, and `infrastructure` for future infrastructure code.
+
+Start the frontend against the local API with `VITE_AUTH_MODE=mock corepack pnpm --filter @torque-tend/web dev`. Vite proxies `/graphql` to `http://127.0.0.1:3000`; override the target with `GRAPHQL_API_PROXY`. The browser sends `x-dev-user` only when mock mode is explicitly configured in Vite development; production builds cannot enable it. No browser Cognito flow is implemented.
+
+After changing API resolvers or frontend `.graphql` operations, regenerate the committed schema and types with `NODE_ENV=development AUTH_MODE=mock DATABASE_URL=postgresql://localhost/torque_tend corepack pnpm --filter @torque-tend/web generate`. Schema generation requires valid local configuration but does not connect to the database.
+
+Install Chromium once with `corepack pnpm exec playwright install chromium`, then run `corepack pnpm test:e2e`. The browser suite starts a local Vite server and intercepts synthetic GraphQL responses to test login, request identity, rendered data, expired sessions and API errors without a database. PostgreSQL-backed validation and isolation tests run separately with `corepack pnpm test`.
 
 ### Local API
 

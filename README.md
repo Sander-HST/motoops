@@ -30,10 +30,15 @@ corepack pnpm lint
 corepack pnpm format:check
 corepack pnpm typecheck
 corepack pnpm test
+corepack pnpm test:e2e
 corepack pnpm build
 ```
 
-CI also runs dependency auditing, CodeQL and PostgreSQL integration tests. See [CI and local development](docs/local-development.md#continuous-integration).
+The web app has protected routes, session lifecycle UX and generated GraphQL operation types. The garage displays the authenticated user's motorcycle list; maintenance remains a placeholder. Browser route protection is a user-experience boundary, not API authorization. The browser currently supports development mock login only; the API's Cognito/Lambda integration does not implement browser sign-in.
+
+`corepack pnpm test:e2e` runs Chromium browser tests for login, GraphQL rendering, expired sessions and API error UX. Install the browser once with `corepack pnpm exec playwright install chromium`. The suite intercepts synthetic GraphQL responses; API isolation and validation tests run separately.
+
+CI also runs dependency auditing, CodeQL, Playwright and PostgreSQL integration tests. See [CI and local development](docs/local-development.md#continuous-integration).
 CI retains a SHA-labelled frontend preview artifact for seven days; it is not a deployable release.
 
 ## Architecture

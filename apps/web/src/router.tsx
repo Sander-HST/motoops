@@ -3,9 +3,15 @@ import {
   Outlet,
   createRootRoute,
   createRoute,
+  redirect,
   createRouter,
+  Navigate,
 } from "@tanstack/react-router";
 import { ErrorState, LoadingState } from "./components/states";
+import { LoginPage } from "./auth/login";
+import { useAuth } from "./auth/provider";
+import { defaultAuthAdapter } from "./auth/session";
+import { Garage } from "./garage";
 
 const navigation = [
   { to: "/", label: "Overview" },
@@ -14,6 +20,7 @@ const navigation = [
 ] as const;
 
 function Shell() {
+  const { session, signOut, status } = useAuth();
   return (
     <div className="min-h-screen bg-[#f4f6f1] text-[#172720]">
       <a
@@ -66,6 +73,18 @@ function Shell() {
               ))}
             </ul>
           </nav>
+          {status === "authenticated" && (
+            <div className="flex items-center gap-3 text-sm">
+              <span className="text-[#d4dfd6]">{session?.subject}</span>
+              <button
+                type="button"
+                className="rounded px-3 py-2 font-semibold text-white hover:bg-[#2b4034] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                onClick={() => void signOut()}
+              >
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
       </header>
       <main
@@ -101,8 +120,7 @@ function Overview() {
           </p>
           <h2 className="mt-4 text-2xl font-bold">My garage</h2>
           <p className="mt-3 leading-relaxed text-[#526257]">
-            Keep your motorcycles together in one place. Garage features are
-            coming soon.
+            See the motorcycles in your private garage.
           </p>
           <Link
             to="/garage"
@@ -170,23 +188,47 @@ const rootRoute = createRootRoute({
     />
   ),
 });
-const indexRoute = createRoute({
+const appRoute = createRoute({
   getParentRoute: () => rootRoute,
+  id: "authenticated",
+  beforeLoad: async () => {
+    if (defaultAuthAdapter.mode === "unavailable") {
+      throw redirect({ to: "/login" });
+    }
+    if (!(await defaultAuthAdapter.getSession())) {
+      throw redirect({ to: "/login" });
+    }
+  },
+  component: function AuthenticatedOutlet() {
+    const { status, error } = useAuth();
+    if (status === "loading") return <LoadingState />;
+    if (status === "expired" || status === "unauthenticated") {
+      return <Navigate to="/login" />;
+    }
+    if (status === "error") {
+      return <ErrorState retry={() => window.location.reload()} />;
+    }
+    if (error) return <ErrorState retry={() => window.location.reload()} />;
+    return <Outlet />;
+  },
+});
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/login",
+  component: LoginPage,
+});
+const indexRoute = createRoute({
+  getParentRoute: () => appRoute,
   path: "/",
   component: Overview,
 });
 const garageRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: "/garage",
-  component: () => (
-    <Placeholder
-      title="My garage"
-      description="Garage features are not available yet."
-    />
-  ),
+  component: Garage,
 });
 const maintenanceRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: "/maintenance",
   component: () => (
     <Placeholder
@@ -197,9 +239,8 @@ const maintenanceRoute = createRoute({
 });
 
 export const routeTree = rootRoute.addChildren([
-  indexRoute,
-  garageRoute,
-  maintenanceRoute,
+  loginRoute,
+  appRoute.addChildren([indexRoute, garageRoute, maintenanceRoute]),
 ]);
 export const router = createRouter({ routeTree });
 

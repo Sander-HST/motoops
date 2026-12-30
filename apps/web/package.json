@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "generate": "corepack pnpm --filter @torque-tend/api build && node ../api/dist/schema.js > ../api/schema.graphql && graphql-codegen --config codegen.yml && prettier --write ../api/schema.graphql src/graphql/generated.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
@@ -19,6 +20,9 @@
     "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
+    "@graphql-codegen/cli": "8.0.0",
+    "@graphql-codegen/typescript": "7.0.2",
+    "@graphql-codegen/typescript-operations": "7.0.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
