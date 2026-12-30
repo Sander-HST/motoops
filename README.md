@@ -29,6 +29,7 @@ corepack pnpm lint
 corepack pnpm format:check
 corepack pnpm typecheck
 corepack pnpm test
+corepack pnpm test:e2e
 corepack pnpm build
 ```
 
@@ -36,6 +37,8 @@ Run `corepack pnpm format` to format files.
 Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
 
 The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. It has protected routes, session lifecycle UX and a GraphQL client whose operation types are generated from `apps/api/schema.graphql`. The garage displays the authenticated user's motorcycle list from the API; maintenance remains a placeholder. Browser route protection is a user-experience boundary, not API authorization. `packages/contracts` is reserved for shared contracts, and `infrastructure` for future infrastructure code. Production identity verification is not implemented.
+
+`corepack pnpm test:e2e` runs Playwright browser tests in Chromium. Install its browser once with `corepack pnpm exec playwright install chromium`; the suite starts a local Vite server and intercepts GraphQL responses to verify login, request identity, rendered data, expired sessions and API error UX without requiring a database. The API's PostgreSQL-backed GraphQL isolation and validation tests run separately as part of `corepack pnpm test`.
 
 ### Local API
 
@@ -100,7 +103,7 @@ To initialize a fresh database instead, use the new `.env.example` values and a 
 
 ## Continuous integration
 
-Pull requests and pushes to `main` run the CI workflow with the pinned Node and pnpm versions, a frozen lockfile, and a disposable PostgreSQL service for integration tests. It caches the pnpm store, runs the local checks above, audits all dependencies for high or critical vulnerabilities (`corepack pnpm audit --audit-level high`), and scans JavaScript and TypeScript with CodeQL. Audit and scanning require network access; CodeQL results appear in GitHub code scanning. Actions are pinned to commit SHAs and the workflow does not deploy or require AWS credentials. GitHub branch protection must be configured separately if these checks should be required for merging.
+Pull requests and pushes to `main` run the CI workflow with the pinned Node and pnpm versions, a frozen lockfile, and a disposable PostgreSQL service for integration tests. It caches the pnpm store, runs lint, format, typecheck, API and unit tests, Playwright Chromium browser tests, and the production build; it also audits dependencies for high or critical vulnerabilities (`corepack pnpm audit --audit-level high`) and scans JavaScript and TypeScript with CodeQL. Audit, browser installation and scanning require network access; CodeQL results appear in GitHub code scanning. Actions are pinned to commit SHAs and the workflow does not deploy or require AWS credentials. GitHub branch protection must be configured separately if these checks should be required for merging.
 
 ## Project execution
 

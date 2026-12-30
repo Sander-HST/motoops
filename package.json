@@ -9,12 +9,14 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test:e2e": "playwright test",
     "typecheck": "corepack pnpm -r --if-present typecheck",
     "test": "corepack pnpm --filter @torque-tend/api build && node --test --test-concurrency=1 && corepack pnpm --filter @torque-tend/web test",
     "build": "corepack pnpm -r --if-present build"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
     "eslint": "10.17.0",
     "prettier": "3.10.3",
     "typescript": "5.9.3",
