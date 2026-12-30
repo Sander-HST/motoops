@@ -13,10 +13,13 @@ corepack pnpm format:check
 corepack pnpm typecheck
 corepack pnpm test
 corepack pnpm build
+corepack pnpm package:lambda-preview
 ```
 
 Run `corepack pnpm format` to format files.
 Start the frontend with `corepack pnpm --filter @torque-tend/web dev`; the command prints the local URL. `corepack pnpm --filter @torque-tend/web preview` serves a previously built frontend. The root test command also runs the frontend component tests.
+
+`corepack pnpm package:lambda-preview` builds the existing API and stages its compiled `dist/` modules, production dependency closure, ESM package metadata, and Drizzle migration files into `artifacts/non-deployable-lambda-preview/torque-tend-api-NON-DEPLOYABLE-preview.zip`. The adjacent manifest and `.sha256` file record the source commit, pinned Node.js/pnpm versions, file hashes, and an explicit `deployable: false`/`lambda_handler: null` status. The command uses `pnpm deploy --prod --legacy` to support this workspace's current pnpm configuration. Its ZIP uses sorted paths, fixed 1980 timestamps, and deterministic Node zlib compression; the packaging regression test rebuilds it and compares the ZIP hash. Generated files are ignored. This is a package-layout preview only: it includes no Lambda handler or HTTP event adapter, must not be deployed or promoted, and does not change the production HTTP startup guard.
 
 The web app is a Vite/React shell with TanStack Router, Tailwind CSS and shadcn-style reusable components. Its navigation, loading and error states are independent of the business API. Garage and maintenance pages are placeholders; the shell does not implement authentication or handle user data. `packages/contracts` is a TypeScript skeleton, and `infrastructure` is reserved for future infrastructure code.
 
