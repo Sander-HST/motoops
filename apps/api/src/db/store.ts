@@ -167,6 +167,13 @@ const entities = {
 export type Entity = keyof typeof entities;
 export type Principal = { userId: string };
 
+function executeRead(
+  db: DatabaseAdapter,
+  query: Parameters<DatabaseAdapter["execute"]>[0],
+) {
+  return db.executeRead ? db.executeRead(query) : db.execute(query);
+}
+
 // Only call this with a principal verified by the external authentication boundary.
 export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
   const ownerId = z.object({ userId: id }).strict().parse(principal).userId;
@@ -218,37 +225,46 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
       const def = definition(entity);
       const { limit, position } = parsePagination(pagination);
       validateCursorShape(position, 2);
-      const result = await db.execute(sql`
+      const result = await executeRead(
+        db,
+        sql`
         select * from ${sql.identifier(def.table)}
         where owner_id = ${ownerId}
         ${entity === "motorcycles" ? sql`and archived_at is null` : sql``}
         ${position ? cursorAfter(position[0], position[1]) : sql``}
         order by created_at, id
         limit ${limit}
-      `);
+      `,
+      );
       return result.rows;
     },
     async listMotorcycles(includeArchived = false, pagination?: Pagination) {
       const include = z.boolean().parse(includeArchived);
       const { limit, position } = parsePagination(pagination);
       validateCursorShape(position, 2);
-      const result = await db.execute(sql`
+      const result = await executeRead(
+        db,
+        sql`
         select * from motorcycles
         where owner_id = ${ownerId}
           and (${include} or archived_at is null)
           ${position ? cursorAfter(position[0], position[1]) : sql``}
         order by created_at, id
         limit ${limit}
-      `);
+      `,
+      );
       return result.rows;
     },
     async get(entity: Entity, recordId: string) {
       const def = definition(entity);
       const parsedId = id.parse(recordId);
-      const result = await db.execute(sql`
+      const result = await executeRead(
+        db,
+        sql`
         select * from ${sql.identifier(def.table)}
         where owner_id = ${ownerId} and id = ${parsedId}
-      `);
+      `,
+      );
       return result.rows[0] ?? null;
     },
     async update(entity: Entity, recordId: string, input: unknown) {
@@ -338,7 +354,9 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
       const { limit, position } = parsePagination(pagination);
       validateCursorShape(position, 3);
       const historyPosition = position as [string, string, string] | null;
-      const result = await db.execute(sql`
+      const result = await executeRead(
+        db,
+        sql`
         select * from odometer_readings
         where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
           ${
@@ -353,7 +371,8 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
           }
         order by recorded_at, created_at, id
         limit ${limit}
-      `);
+      `,
+      );
       return result.rows;
     },
     async maintenanceHistory(motorcycleId: string, pagination?: Pagination) {
@@ -361,7 +380,9 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
       const { limit, position } = parsePagination(pagination);
       validateCursorShape(position, 3);
       const historyPosition = position as [string, string, string] | null;
-      const result = await db.execute(sql`
+      const result = await executeRead(
+        db,
+        sql`
         select * from maintenance_events
         where owner_id = ${ownerId} and motorcycle_id = ${parsedId}
           ${
@@ -376,7 +397,8 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
           }
         order by performed_at, created_at, id
         limit ${limit}
-      `);
+      `,
+      );
       return result.rows;
     },
     async addMaintenanceEvent(input: unknown) {
@@ -410,7 +432,9 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
     async currentOdometer(motorcycleId: string, asOf: Date) {
       const parsedId = id.parse(motorcycleId);
       const parsedAsOf = z.date().parse(asOf);
-      const result = await db.execute(sql`
+      const result = await executeRead(
+        db,
+        sql`
         select reading.kilometers from odometer_readings reading
         where reading.owner_id = ${ownerId}
           and reading.motorcycle_id = ${parsedId}
@@ -422,7 +446,8 @@ export function forPrincipal(db: DatabaseAdapter, principal: Principal) {
           )
         order by reading.recorded_at desc, reading.created_at desc, reading.id desc
         limit 1
-      `);
+      `,
+      );
       return (result.rows[0]?.kilometers as number | null | undefined) ?? null;
     },
     async addOdometerReading(input: unknown) {

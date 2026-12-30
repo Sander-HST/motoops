@@ -12,7 +12,8 @@
     "typecheck": "corepack pnpm -r --if-present typecheck",
     "test": "corepack pnpm --filter @torque-tend/api build && node --test --test-concurrency=1 && corepack pnpm --filter @torque-tend/web test",
     "build": "corepack pnpm -r --if-present build",
-    "package:lambda-preview": "corepack pnpm --filter @torque-tend/api build && node scripts/package-lambda-preview.mjs"
+    "package:lambda-preview": "corepack pnpm --filter @torque-tend/api build && node scripts/package-lambda-preview.mjs",
+    "package:lambda-release": "node scripts/package-lambda-release.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -11,6 +11,7 @@ import { drizzle } from "drizzle-orm/aws-data-api/pg";
 import {
   adaptDrizzleDatabase,
   createConfiguredDatabase,
+  DatabaseUnavailableError,
   losslessDataApiInput,
   normalizeTimestamp,
   parseDatabaseConfig,
@@ -30,7 +31,7 @@ const dataApiEnv = {
   AWS_REGION: "eu-west-1",
 };
 
-function fixture(handler) {
+function fixture(handler, retryReads = false) {
   const calls = [];
   const db = drizzle({
     client: {
@@ -43,7 +44,7 @@ function fixture(handler) {
     resourceArn: "synthetic-cluster",
     secretArn: "synthetic-secret",
   });
-  return { db, adapter: adaptDrizzleDatabase(db), calls };
+  return { db, adapter: adaptDrizzleDatabase(db, retryReads), calls };
 }
 
 test("database mode configuration validates required fields and ARN regions", () => {
@@ -133,7 +134,7 @@ test("configured Data API adapter uses the pinned Drizzle driver without AWS cal
   assert.equal(closed, true);
 });
 
-test("HTTP Database rejects Data API mode instead of falling back to TCP", () => {
+test("HTTP Database selects Data API explicitly and never falls back to TCP", async () => {
   const keys = [
     "DB_MODE",
     "DATABASE_URL",
@@ -141,6 +142,7 @@ test("HTTP Database rejects Data API mode instead of falling back to TCP", () =>
     "DB_SECRET_ARN",
     "DB_NAME",
     "AWS_REGION",
+    "AUTH_MODE",
   ];
   const previous = Object.fromEntries(
     keys.map((key) => [key, process.env[key]]),
@@ -151,6 +153,13 @@ test("HTTP Database rejects Data API mode instead of falling back to TCP", () =>
     process.env.DB_SECRET_ARN = dataApiEnv.DB_SECRET_ARN;
     process.env.DB_NAME = dataApiEnv.DB_NAME;
     process.env.AWS_REGION = dataApiEnv.AWS_REGION;
+    process.env.AUTH_MODE = "cognito";
+    const database = new Database();
+    assert.equal(database.pool, undefined);
+    assert.equal(typeof database.adapter.executeRead, "function");
+    await database.onApplicationShutdown();
+
+    delete process.env.AUTH_MODE;
     assert.throws(
       () => new Database(),
       /Data API is available to the migration runner and adapter tests only/,
@@ -161,6 +170,86 @@ test("HTTP Database rejects Data API mode instead of falling back to TCP", () =>
       else process.env[key] = previous[key];
     }
   }
+});
+
+test("only explicit non-transactional safe reads retry DatabaseResumingException", async () => {
+  let executions = 0;
+  const { adapter, calls } = fixture((command) => {
+    if (command.constructor.name !== "ExecuteStatementCommand") return {};
+    executions++;
+    if (executions < 3) {
+      const error = new Error("sensitive upstream details");
+      error.name = "DatabaseResumingException";
+      throw error;
+    }
+    return {
+      columnMetadata: [{ name: "value", typeName: "integer" }],
+      records: [[{ longValue: 1 }]],
+    };
+  }, true);
+  assert.deepEqual((await adapter.executeRead(sql`select 1 as value`)).rows, [
+    { value: 1 },
+  ]);
+  assert.equal(executions, 3);
+  assert.equal(
+    calls.filter(({ type }) => type === "ExecuteStatementCommand").length,
+    3,
+  );
+
+  executions = 0;
+  calls.length = 0;
+  const resuming = new Error("sensitive upstream details");
+  resuming.name = "DatabaseResumingException";
+  const noRetry = fixture((command) => {
+    if (command.constructor.name === "ExecuteStatementCommand") {
+      executions++;
+      throw resuming;
+    }
+    return { transactionId: "synthetic-transaction" };
+  }, true);
+  await assert.rejects(
+    noRetry.adapter.execute(sql`select 1`),
+    (error) =>
+      error.message === "Database operation failed" &&
+      !error.message.includes("sensitive"),
+  );
+  assert.equal(executions, 1);
+
+  executions = 0;
+  const noTransactionRetry = fixture((command) => {
+    if (command.constructor.name === "ExecuteStatementCommand") {
+      executions++;
+      throw resuming;
+    }
+    if (command.constructor.name === "BeginTransactionCommand") {
+      return { transactionId: "synthetic-transaction" };
+    }
+    return {};
+  }, true);
+  await assert.rejects(
+    noTransactionRetry.adapter.transaction((transaction) =>
+      transaction.execute(sql`select 1`),
+    ),
+    /Database transaction failed/,
+  );
+  assert.equal(executions, 1);
+
+  executions = 0;
+  const exhaustedRead = fixture((command) => {
+    if (command.constructor.name === "ExecuteStatementCommand") {
+      executions++;
+      throw resuming;
+    }
+    return {};
+  }, true);
+  await assert.rejects(
+    exhaustedRead.adapter.executeRead(sql`select 1`),
+    (error) =>
+      error instanceof DatabaseUnavailableError &&
+      error.message === "Database temporarily unavailable" &&
+      !JSON.stringify(error).includes("sensitive"),
+  );
+  assert.equal(executions, 3);
 });
 
 test("Data API results normalize exact numeric values, dates, JSON, nulls and arrays", async () => {

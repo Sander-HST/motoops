@@ -8,7 +8,6 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
@@ -110,7 +109,9 @@ test("non-deployable API package preview is reproducible and isolated", async ()
     `${archiveHash}  ${archiveName}`,
   );
 
-  const temporaryRoot = await mkdtemp(join(tmpdir(), "torque-tend-isolated-"));
+  const temporaryRoot = await mkdtemp(
+    join(root, "artifacts/.package-preview-test-"),
+  );
   const extractedDirectory = join(temporaryRoot, "extracted");
   try {
     await mkdir(extractedDirectory);
