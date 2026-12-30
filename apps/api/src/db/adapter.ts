@@ -18,6 +18,7 @@ export type DatabaseResult = {
 
 export interface DatabaseAdapter {
   execute(query: SQLWrapper | string): Promise<DatabaseResult>;
+  executeRead?(query: SQLWrapper | string): Promise<DatabaseResult>;
   transaction<T>(
     callback: (transaction: DatabaseAdapter) => Promise<T>,
   ): Promise<T>;
@@ -365,18 +366,23 @@ function normalizeRows(result: unknown): DatabaseRow[] {
   return rows;
 }
 
+function sanitizedDatabaseOperationError() {
+  return new Error("Database operation failed");
+}
+
 export function adaptDrizzleDatabase<
   TQueryResult extends PgQueryResultHKT,
   TSchema extends Record<string, unknown>,
->(db: PgDatabase<TQueryResult, TSchema>): DatabaseAdapter {
-  return {
-    async execute(query) {
-      try {
-        return { rows: normalizeRows(await db.execute(query)) };
-      } catch {
-        throw new Error("Database operation failed");
-      }
-    },
+>(db: PgDatabase<TQueryResult, TSchema>, retryReads = false): DatabaseAdapter {
+  const execute = async (query: SQLWrapper | string) => {
+    try {
+      return { rows: normalizeRows(await db.execute(query)) };
+    } catch {
+      throw new Error("Database operation failed");
+    }
+  };
+  const adapter: DatabaseAdapter = {
+    execute,
     async transaction(callback) {
       try {
         return await db.transaction((transaction) =>
@@ -387,6 +393,56 @@ export function adaptDrizzleDatabase<
       }
     },
   };
+
+  if (retryReads) {
+    adapter.executeRead = async (query) => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          return { rows: normalizeRows(await db.execute(query)) };
+        } catch (error) {
+          if (!isDatabaseResumingException(error)) {
+            throw sanitizedDatabaseOperationError();
+          }
+          if (attempt === 2) {
+            throw new DatabaseUnavailableError();
+          }
+          const delay = 20 * 2 ** attempt + Math.floor(Math.random() * 21);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+      }
+      throw new DatabaseUnavailableError();
+    };
+  }
+
+  return adapter;
+}
+
+export class DatabaseUnavailableError extends Error {
+  constructor() {
+    super("Database temporarily unavailable");
+    this.name = "DatabaseUnavailableError";
+  }
+}
+
+function isDatabaseResumingException(error: unknown): boolean {
+  const visited = new Set<object>();
+  const pending: unknown[] = [error];
+  while (pending.length) {
+    const value = pending.pop();
+    if (!value || typeof value !== "object" || visited.has(value)) continue;
+    visited.add(value);
+    const candidate = value as Record<string, unknown>;
+    if (
+      candidate.name === "DatabaseResumingException" ||
+      candidate.code === "DatabaseResumingException" ||
+      candidate.Code === "DatabaseResumingException" ||
+      candidate.__type === "DatabaseResumingException"
+    ) {
+      return true;
+    }
+    pending.push(candidate.cause, candidate.$response);
+  }
+  return false;
 }
 
 export type ConfiguredDatabase =
@@ -452,7 +508,7 @@ export function createConfiguredDatabase(
   return {
     mode: config.mode,
     db,
-    adapter: adaptDrizzleDatabase(db),
+    adapter: adaptDrizzleDatabase(db, true),
     close: async () => client.destroy(),
   };
 }

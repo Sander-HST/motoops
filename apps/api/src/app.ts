@@ -7,8 +7,12 @@ import {
   Get,
   Injectable,
   Module,
+  MiddlewareConsumer,
+  NestMiddleware,
+  NestModule,
   OnApplicationShutdown,
   ParseUUIDPipe,
+  RequestMethod,
   SetMetadata,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -16,6 +20,7 @@ import {
 } from "@nestjs/common";
 import { APP_GUARD, APP_PIPE, Reflector } from "@nestjs/core";
 import { ApolloDriver, type ApolloDriverConfig } from "@nestjs/apollo";
+import { unwrapResolverError } from "@apollo/server/errors";
 import {
   Args,
   Context,
@@ -30,6 +35,7 @@ import {
   Query,
   Resolver,
 } from "@nestjs/graphql";
+import type { NextFunction, Request, Response } from "express";
 import {
   IsDateString,
   IsInt,
@@ -44,12 +50,18 @@ import {
 } from "class-validator";
 import DataLoader from "dataloader";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { GraphQLError, type GraphQLFormattedError } from "graphql";
-import type { Request } from "express";
+import {
+  GraphQLError,
+  type GraphQLFormattedError,
+  type ValidationContext,
+  type ValidationRule,
+  type GraphQLSchema,
+} from "graphql";
 import pg from "pg";
 import {
   adaptDrizzleDatabase,
+  createConfiguredDatabase,
+  DatabaseUnavailableError,
   normalizeTimestamp,
   parseDatabaseConfig,
   type DatabaseAdapter,
@@ -89,36 +101,65 @@ function validatedPagination(
 }
 
 type ApiContext = {
-  req: Request;
+  req: AuthenticatedRequest;
   principal?: Principal;
   motorcycleLoader?: DataLoader<string, MotorcycleRow | null>;
 };
+
+type AuthenticatedRequest = Request & {
+  authenticatedPrincipal?: Principal;
+};
+
+function isLambdaExecution() {
+  return Boolean(
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.AWS_LAMBDA_RUNTIME_API ||
+    process.env.AWS_EXECUTION_ENV?.startsWith("AWS_Lambda"),
+  );
+}
+
+function isProductionHttpRuntime() {
+  return (
+    process.env.NODE_ENV === "production" ||
+    isLambdaExecution() ||
+    (process.env.AUTH_MODE === "cognito" && process.env.DB_MODE === "data-api")
+  );
+}
 
 const Public = () => SetMetadata("public", true);
 
 @Injectable()
 export class Database implements OnApplicationShutdown {
-  readonly pool: pg.Pool;
-  readonly db: NodePgDatabase;
+  readonly pool?: pg.Pool;
   readonly adapter: DatabaseAdapter;
+  private readonly closeConfiguredDatabase: () => Promise<void>;
 
   constructor() {
     const config = parseDatabaseConfig(process.env);
-    if (config.mode !== "tcp") {
-      throw new Error(
-        "Data API is available to the migration runner and adapter tests only",
-      );
+    if (config.mode === "data-api") {
+      if (process.env.AUTH_MODE !== "cognito") {
+        throw new Error(
+          "Data API is available to the migration runner and adapter tests only",
+        );
+      }
+      const configured = createConfiguredDatabase(process.env);
+      this.adapter = configured.adapter;
+      this.closeConfiguredDatabase = configured.close;
+    } else {
+      this.pool = new pg.Pool({
+        connectionString: config.url,
+        connectionTimeoutMillis: 2000,
+      });
+      const db = drizzle(this.pool);
+      this.adapter = adaptDrizzleDatabase(db);
+      this.closeConfiguredDatabase = async () => {
+        await this.pool?.end();
+      };
     }
-    this.pool = new pg.Pool({
-      connectionString: config.url,
-      connectionTimeoutMillis: 2000,
-    });
-    this.db = drizzle(this.pool);
-    this.adapter = adaptDrizzleDatabase(this.db);
   }
 
   async onApplicationShutdown() {
-    await this.pool.end();
+    await this.closeConfiguredDatabase();
   }
 }
 
@@ -144,7 +185,9 @@ export class AuthService {
     if (typeof subject !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(subject)) {
       throw new UnauthorizedException();
     }
-    const result = await this.database.pool.query<{ id: string }>(
+    const pool = this.database.pool;
+    if (!pool) throw new UnauthorizedException();
+    const result = await pool.query<{ id: string }>(
       `insert into users (subject) values ($1)
        on conflict (subject) do update set subject = excluded.subject
        returning id`,
@@ -175,8 +218,61 @@ export class AuthGuard implements CanActivate {
     }
     const context =
       GqlExecutionContext.create(execution).getContext<ApiContext>();
-    context.principal ??= await this.auth.authenticate(context.req);
+    context.principal ??=
+      context.req.authenticatedPrincipal ??
+      (await this.auth.authenticate(context.req));
     return true;
+  }
+}
+
+@Injectable()
+class GraphQLHttpBoundaryMiddleware implements NestMiddleware {
+  constructor(private readonly auth: AuthService) {}
+
+  use(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    if (!isProductionHttpRuntime()) {
+      next();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({
+        errors: [
+          {
+            message: "Method not allowed",
+            extensions: { code: "METHOD_NOT_ALLOWED" },
+          },
+        ],
+      });
+      return;
+    }
+    void this.auth.authenticate(req).then(
+      (principal) => {
+        req.authenticatedPrincipal = principal;
+        next();
+      },
+      (error: unknown) => {
+        if (error instanceof UnauthorizedException) {
+          res.status(401).json({
+            errors: [
+              {
+                message: "Authentication required",
+                extensions: { code: "UNAUTHENTICATED" },
+              },
+            ],
+          });
+          return;
+        }
+        res.status(503).json({
+          errors: [
+            {
+              message: "Service temporarily unavailable",
+              extensions: { code: "SERVICE_UNAVAILABLE", retryable: true },
+            },
+          ],
+        });
+      },
+    );
   }
 }
 
@@ -1103,7 +1199,9 @@ class HealthController {
   @Get("ready")
   @Public()
   async ready() {
+    if (isProductionHttpRuntime()) return { status: "ok" };
     try {
+      if (!this.database.pool) throw new ServiceUnavailableException();
       await this.database.pool.query("select 1");
       return { status: "ok" };
     } catch {
@@ -1114,8 +1212,23 @@ class HealthController {
 
 export function formatError(
   error: GraphQLFormattedError,
+  rawError?: unknown,
 ): GraphQLFormattedError {
   const code = error.extensions?.code;
+  const resolverError =
+    rawError === undefined ? undefined : unwrapResolverError(rawError);
+  if (resolverError instanceof DatabaseUnavailableError) {
+    return {
+      message: "Service temporarily unavailable",
+      extensions: { code: "SERVICE_UNAVAILABLE", retryable: true },
+    };
+  }
+  if (code === "SERVICE_UNAVAILABLE") {
+    return {
+      message: "Service temporarily unavailable",
+      extensions: { code: "SERVICE_UNAVAILABLE", retryable: true },
+    };
+  }
   if (
     code === "IDEMPOTENCY_KEY_REQUIRED" ||
     code === "IDEMPOTENCY_CONFLICT" ||
@@ -1170,13 +1283,69 @@ export function formatError(
   };
 }
 
+export const GRAPHQL_MUTATION_POLICY = {
+  createMotorcycle: "reconciled",
+  updateMotorcycle: "reconciled",
+  archiveMotorcycle: "reconciled",
+  restoreMotorcycle: "reconciled",
+  deleteMotorcycle: "reconciled",
+  addOdometerReading: "reconciled",
+  correctOdometerReading: "reconciled",
+  createMaintenanceTemplate: "locally-blocked",
+  updateMaintenanceTemplate: "locally-blocked",
+  deleteMaintenanceTemplate: "locally-blocked",
+  completeMaintenance: "locally-blocked",
+} as const;
+
+const blockUnreconciledMutation: ValidationRule = (
+  context: ValidationContext,
+) => ({
+  Field(node) {
+    if (
+      isProductionHttpRuntime() &&
+      context.getParentType() === context.getSchema().getMutationType() &&
+      GRAPHQL_MUTATION_POLICY[
+        node.name.value as keyof typeof GRAPHQL_MUTATION_POLICY
+      ] === "locally-blocked"
+    ) {
+      context.reportError(
+        new GraphQLError("Mutation is unavailable in this runtime", {
+          nodes: node,
+        }),
+      );
+    }
+  },
+});
+
+export function validateGraphQLMutationPolicy(schema: GraphQLSchema) {
+  const mutationType = schema.getMutationType();
+  const schemaMutations = mutationType
+    ? Object.keys(mutationType.getFields())
+    : [];
+  const registeredMutations = Object.keys(GRAPHQL_MUTATION_POLICY);
+  if (
+    schemaMutations.length !== registeredMutations.length ||
+    schemaMutations.some(
+      (field) => !Object.hasOwn(GRAPHQL_MUTATION_POLICY, field),
+    ) ||
+    registeredMutations.some((field) => !schemaMutations.includes(field))
+  ) {
+    throw new Error("GraphQL mutation policy does not match the schema");
+  }
+  return true;
+}
+
 @Module({
   imports: [
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       autoSchemaFile: true,
       sortSchema: true,
-      context: ({ req }: { req: Request }): ApiContext => ({ req }),
+      validationRules: [blockUnreconciledMutation],
+      context: ({ req }: { req: AuthenticatedRequest }): ApiContext => ({
+        req,
+        principal: req.authenticatedPrincipal,
+      }),
       formatError,
     }),
   ],
@@ -1200,4 +1369,10 @@ export function formatError(
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(GraphQLHttpBoundaryMiddleware)
+      .forRoutes({ path: "graphql", method: RequestMethod.ALL });
+  }
+}

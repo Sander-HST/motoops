@@ -140,10 +140,14 @@ export class MutationBoundary {
     const clientKey = parseKey(key);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const result = await this.db.execute(sql`
+        const executeRead = this.db.executeRead ?? this.db.execute;
+        const result = await executeRead.call(
+          this.db,
+          sql`
           select result::text as result_json from mutation_operations
           where owner_id = ${ownerId}::uuid and operation = ${parsedOperation.data} and client_key = ${clientKey}
-        `);
+        `,
+        );
         return result.rows[0]
           ? { state: "COMMITTED", result: result.rows[0].result_json as string }
           : { state: "NOT_FOUND", result: null };

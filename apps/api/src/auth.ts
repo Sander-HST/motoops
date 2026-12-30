@@ -112,10 +112,13 @@ export async function provisionCognitoPrincipal(
   issuer: string,
   subject: string,
 ): Promise<Principal> {
-  const found = await database.execute(sql`
+  const found = await (database.executeRead ?? database.execute).call(
+    database,
+    sql`
     select user_id from cognito_identities
     where issuer = ${issuer} and subject = ${subject}
-  `);
+    `,
+  );
   if (typeof found.rows[0]?.user_id === "string") {
     return { userId: found.rows[0].user_id };
   }
