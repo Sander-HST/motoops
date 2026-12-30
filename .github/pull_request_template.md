@@ -12,8 +12,8 @@
 ## Acceptance and validation
 
 | Check or acceptance criterion | Command / evidence | Result |
-| --- | --- | --- |
-| | | |
+| ----------------------------- | ------------------ | ------ |
+|                               |                    |        |
 
 - Unrun checks and reason:
 - Assumptions, limitations and remaining work:

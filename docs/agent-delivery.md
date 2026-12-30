@@ -4,16 +4,16 @@ The common issue/PR convention applies alongside this repository's AGENTS.md and
 
 ## Issue labels
 
-| Label | Meaning |
-| --- | --- |
-| `agent:backlog` | Unassigned work; not approval to execute. |
-| `agent:ready` | Reserved for maintainer-approved readiness; do not apply or consume for autonomous dispatch in phase 1–2. |
-| `agent:blocked` | Known unresolved prerequisite or evidence gate. |
-| `agent:needs-human` | Maintainer decision or manual intervention required. |
-| `agent:tracking` | Umbrella/tracking issue, not an implementation task. |
-| `risk:a0` | Proposed low-risk, scoped documentation, isolated tests or small reversible changes. |
-| `risk:a1` | Proposed conditional feature or contract work; requires independent evidence. |
-| `risk:a2` | Human decision or approval required, e.g. security, authentication, deployment, cost, architecture, infrastructure or policy. |
+| Label               | Meaning                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `agent:backlog`     | Unassigned work; not approval to execute.                                                                                     |
+| `agent:ready`       | Reserved for maintainer-approved readiness; do not apply or consume for autonomous dispatch in phase 1–2.                     |
+| `agent:blocked`     | Known unresolved prerequisite or evidence gate.                                                                               |
+| `agent:needs-human` | Maintainer decision or manual intervention required.                                                                          |
+| `agent:tracking`    | Umbrella/tracking issue, not an implementation task.                                                                          |
+| `risk:a0`           | Proposed low-risk, scoped documentation, isolated tests or small reversible changes.                                          |
+| `risk:a1`           | Proposed conditional feature or contract work; requires independent evidence.                                                 |
+| `risk:a2`           | Human decision or approval required, e.g. security, authentication, deployment, cost, architecture, infrastructure or policy. |
 
 Keep existing product/bug labels; these labels supplement them. Tracking and decision flags may coexist with a blocker. Do not apply ready to blocked or tracking tasks. Risk is assessed by the maintainer; missing risk is not permission. All categories still require the existing human merge approval. Labels are informational until a later expressly approved policy is implemented.
 
