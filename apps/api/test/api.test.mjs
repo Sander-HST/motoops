@@ -109,7 +109,7 @@ test("public health and fail-closed GraphQL", async () => {
   }
 });
 
-await test(
+test(
   "GraphQL validates inputs and isolates users across requests",
   {
     skip:
@@ -140,7 +140,7 @@ await test(
         "UNAUTHENTICATED",
       );
 
-      test(
+      await test(
         "keyed GraphQL mutations reconcile and isolate owners",
         {
           skip:

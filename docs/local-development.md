@@ -35,6 +35,50 @@ For local use only, send `x-dev-user: rider` (1–64 ASCII letters, digits, unde
 
 GraphQL validation errors use `BAD_USER_INPUT`, missing or invalid authentication uses `UNAUTHENTICATED`, and unexpected errors use `INTERNAL_SERVER_ERROR` without internal details. Health endpoints are explicitly public; other HTTP handlers are denied by default. Generate the current schema to stdout with `corepack pnpm --filter @torque-tend/api schema` after building. Motorcycle lookups use a per-request, principal-bound DataLoader for deduplication; its batch function currently performs scoped individual lookups, not a bulk SQL query. Never share loaders across requests or users.
 
+#### Mutation keys and reconciliation
+
+The motorcycle create/update/archive/restore/delete and odometer add/correct mutations accept an additive nullable `idempotencyKey: String` argument. In development only, omitting it preserves legacy behavior **without deduplication**. Everywhere else it is required; a missing ledger or transaction failure never falls back to an unkeyed write. Maintenance mutations remain development-only until migrated to this boundary. Production authentication and the Data API HTTP path are still unavailable.
+
+Generate a fresh random opaque key for each intended action (for example a UUID); accepted keys contain 1–128 ASCII letters, digits, `.`, `_`, `~`, or `-`. Do not include personal data or credentials in a key. Save the key, exact operation and input before sending, associate them with the current authenticated account, and retain them until the outcome is resolved. Never reuse a key for another intent, even after a timeout, a rollback, account deletion, data restore, or ledger cleanup. A key is scoped to the verified internal owner **and** operation; it is not authorization. The key is bound to version-1 canonical validated input (trimmed text, normalized UUIDs and timestamps; omitted create VIN equals null). A changed input under the same owner/operation/key returns `IDEMPOTENCY_CONFLICT`; create a new key only for a genuinely new action.
+
+Example (the same key and input may be submitted again only as the same intent):
+
+```graphql
+mutation {
+  addOdometerReading(
+    idempotencyKey: "a0b1c2d3-e4f5-4678-9012-abcdefabcdef"
+    input: {
+      motorcycleId: "a0b1c2d3-e4f5-4678-9012-abcdefabcdef"
+      kilometers: 1200
+      recordedAt: "2025-01-01T00:00:00Z"
+    }
+  ) {
+    id
+    kilometers
+  }
+}
+```
+
+After a timeout, lost response, or `MUTATION_OUTCOME_UNKNOWN`, first query:
+
+```graphql
+query {
+  mutationStatus(
+    operation: "addOdometerReading"
+    key: "a0b1c2d3-e4f5-4678-9012-abcdefabcdef"
+  ) {
+    state
+    result
+  }
+}
+```
+
+`COMMITTED` returns the original complete application result as a JSON string (including `"null"` or `"false"`); it is a snapshot, not a fresh domain read. `NOT_FOUND` means no committed ledger row was visible at that instant, **not** that an earlier request cannot still commit. It also covers another owner's key and rolled-back operations. The caller may safely submit the exact same operation, key and canonical input again through this boundary; concurrent claims serialize, but an in-flight transaction can delay the request. Never issue an unkeyed write or substitute a fresh key to resolve uncertainty. `RECONCILIATION_UNAVAILABLE` means the status read failed after two attempts. Use bounded client-side backoff with jitter and a deadline for reads, show a warming/unknown state, and resume reconciliation later rather than looping indefinitely. `IDEMPOTENCY_KEY_REQUIRED` and `IDEMPOTENCY_CONFLICT` are deterministic client errors; invalid keys/operations use `BAD_USER_INPUT`. A domain or database failure during a keyed transaction is conservatively reported as `MUTATION_OUTCOME_UNKNOWN`, even if it actually rolled back.
+
+W02 must regenerate its schema and typed operations after integration, persist the pending key/input across navigation and reconnects, and implement these states before exposing these mutations. The optional schema argument keeps old local clients working, but they do not get durable retry safety. Later Lambda and any assistant/MCP caller must use the same verified-principal application boundary and confirmation/authorization rules; no transport may implement automatic generic write retries. The configured Data API client disables SDK retries (`maxAttempts: 1`); injected test clients must not be used as a production retry policy.
+
+Migration `0002_nice_infant_terrible` adds `mutation_operations`, unique on `(owner_id, operation, client_key)`, with a versioned SHA-256 fingerprint and a JSON result. Claim, domain write and result are committed in one transaction. Rolled-back claims are not retained, and a committed row is retained indefinitely until its user is deleted; there is no automatic expiration or cleanup. Results can contain user data and fingerprints can reveal low-entropy inputs through guessing: protect database access and backups, never log keys, inputs, fingerprints or results, and apply the same deletion/access controls as domain data. Before any future retention or restore policy, design a durable tombstone and retry horizon; deleting ledger history can allow a delayed request to execute again. This is deduplication of committed effects, not exactly-once message delivery.
+
 For an existing clone, update the remote URL:
 
 ```sh

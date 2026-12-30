@@ -137,6 +137,89 @@ test(
         2,
       );
 
+      const odometerInput = {
+        motorcycleId: recovered.id,
+        kilometers: 123,
+        recordedAt: "2025-01-01T00:00:00Z",
+      };
+      const addReading = async (tx, value) => {
+        const row = await forPrincipal(tx, principal).addOdometerReading(value);
+        return { id: row.id };
+      };
+      await assert.rejects(
+        lostResponse.execute(
+          principal,
+          "addOdometerReading",
+          "lost-reading",
+          odometerInput,
+          addReading,
+        ),
+        (error) => error.extensions.code === "MUTATION_OUTCOME_UNKNOWN",
+      );
+      const readingStatus = await boundary.status(
+        principal,
+        "addOdometerReading",
+        "lost-reading",
+      );
+      const readingReplay = await boundary.execute(
+        principal,
+        "addOdometerReading",
+        "lost-reading",
+        odometerInput,
+        addReading,
+      );
+      assert.equal(readingReplay.id, JSON.parse(readingStatus.result).id);
+      assert.equal(
+        (
+          await pool.query(
+            "select count(*)::int as count from odometer_readings where motorcycle_id=$1",
+            [recovered.id],
+          )
+        ).rows[0].count,
+        1,
+      );
+
+      let releaseFirst;
+      let firstClaimed;
+      const claimed = new Promise((resolve) => {
+        firstClaimed = resolve;
+      });
+      const release = new Promise((resolve) => {
+        releaseFirst = resolve;
+      });
+      const inFlight = boundary.execute(
+        principal,
+        "createMotorcycle",
+        "in-flight",
+        input,
+        async (tx, value) => {
+          const result = await perform(tx, value);
+          firstClaimed();
+          await release;
+          return result;
+        },
+      );
+      await claimed;
+      const duplicate = boundary.execute(
+        principal,
+        "createMotorcycle",
+        "in-flight",
+        input,
+        perform,
+      );
+      try {
+        assert.equal(
+          await Promise.race([
+            duplicate.then(() => "finished"),
+            new Promise((resolve) => setTimeout(() => resolve("waiting"), 50)),
+          ]),
+          "waiting",
+        );
+      } finally {
+        releaseFirst();
+      }
+      assert.deepEqual(await inFlight, await duplicate);
+
       const previous = process.env.NODE_ENV;
       process.env.NODE_ENV = "production";
       try {

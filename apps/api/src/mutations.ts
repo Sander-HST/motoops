@@ -80,9 +80,9 @@ export class MutationBoundary {
     if (key == null)
       throw error("IDEMPOTENCY_KEY_REQUIRED", "Idempotency key required");
     const clientKey = parseKey(key);
-    const fingerprint = createHash("sha256")
+    const fingerprint = `v1:${createHash("sha256")
       .update(JSON.stringify({ version: 1, operation, input: canonical }))
-      .digest("hex");
+      .digest("hex")}`;
     let outcome: { conflict: true } | { conflict: false; result: T };
     try {
       outcome = await this.db.transaction(async (tx) => {
