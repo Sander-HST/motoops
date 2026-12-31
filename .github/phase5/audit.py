@@ -26,7 +26,7 @@ class GitHub:
         self.repo = repo
 
     def get(self, suffix, paginate=False):
-        args = ["gh", "api", "-X", "GET", "-H", "Accept: application/vnd.github+json",
+        args = ["gh", "api", "--hostname", "github.com", "-X", "GET", "-H", "Accept: application/vnd.github+json",
                 "-H", "X-GitHub-Api-Version: 2026-03-10", f"repos/{self.repo}" + ("/" + suffix if suffix else "")]
         if paginate:
             args += ["--paginate"]
@@ -47,7 +47,7 @@ class GitHub:
 
     def graph(self, number):
         owner, name = self.repo.split("/")
-        response = subprocess.run(["gh", "api", "graphql", "-f", "query=" + QUERY,
+        response = subprocess.run(["gh", "api", "--hostname", "github.com", "graphql", "-f", "query=" + QUERY,
                                    "-f", "owner=" + owner, "-f", "name=" + name,
                                    "-F", f"number={number}"], capture_output=True,
                                   text=True, check=True, timeout=90)

@@ -42,7 +42,7 @@ def safe_path(path, risk):
         return False
     if (p.startswith(PROTECTED_PREFIX) or PurePosixPath(p).name in PROTECTED_FILES
             or TOOL_CONFIG.search(PurePosixPath(p).name)
-            or p in PROTECTED_PATHS or SENSITIVE.search(p)
+            or p in PROTECTED_PATHS or p.startswith("docs/phase5-") or SENSITIVE.search(p)
             or not p.endswith((".md", ".ts", ".tsx", ".css", ".scss"))):
         return False
     if risk == "risk:a0":
