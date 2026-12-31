@@ -44,7 +44,7 @@ python3 .github/phase5/audit.py
 python3 .github/phase5/repair_metadata.py
 ```
 
-The audit emits candidate decisions and reasons, not commands. It rechecks main and candidate head at audit end. Repository API calls are GET plus a read-only GraphQL query. Failures do not emit partial eligibility. Run from a trusted checkout of protected main only; output is not an authorization token.
+The audit emits candidate decisions and reasons, not commands. It rechecks main and then eligible candidate heads in a final pass. These sequential reads are not an atomic snapshot; any evidence may change afterward. Repository API calls are GET plus a read-only GraphQL query. Failures do not emit partial eligibility. Run from a trusted checkout of protected main only; output is not an authorization token.
 
 The manually dispatched Actions audit uses a read-only token. GitHub only returns `bypass_actors` to callers with write access to the ruleset, so the hosted audit cannot verify the ruleset and must deny all candidates when that field is omitted. Do not increase workflow permissions or supply a privileged token. For full verification, an authorized maintainer may run the same read-only CLI audit locally from trusted main with an existing session able to read bypass actors; if the field is absent or not empty, verification still fails closed. See [GitHub's ruleset API](https://docs.github.com/rest/repos/rules#get-a-repository-ruleset).
 

@@ -191,6 +191,33 @@ class GateTests(unittest.TestCase):
         self.files[0]["additions"] = 501
         self.assertTrue(self.merge())
 
+    def test_sensitive_and_toolchain_paths_deny_merge_and_dispatch(self):
+        paths = [
+            ("docs/secrets.md", "risk:a0"),
+            ("docs/migrations.md", "risk:a0"),
+            ("docs/credentials.md", "risk:a0"),
+            ("docs/Secrets/guide.md", "risk:a1"),
+            ("apps/web/src/graphql/client.ts", "risk:a1"),
+            ("apps/web/src/router.tsx", "risk:a1"),
+            ("apps/web/.prettierrc.ts", "risk:a1"),
+            ("apps/web/src/.hidden/view.tsx", "risk:a1"),
+            ("apps/web/prettier.config.ts", "risk:a1"),
+            ("apps/web/src/config.ts", "risk:a1"),
+        ]
+        for path, risk in paths:
+            with self.subTest(path=path, risk=risk):
+                self.assertFalse(safe_path(path, risk))
+                self.issue["labels"] = lab("agent:ready", risk)
+                self.entry.update(risk=risk, allowed_paths=[path])
+                self.files[0]["filename"] = path
+                self.assertIn("unsafe or missing reviewed file scope", self.dispatch())
+                self.assertIn("out-of-scope or protected file change", self.merge(SHA))
+        for path, risk in [("docs/user-guide.md", "risk:a0"),
+                           ("apps/web/src/components/Button.tsx", "risk:a1"),
+                           ("docs/secretary.md", "risk:a0")]:
+            with self.subTest(path=path, risk=risk):
+                self.assertTrue(safe_path(path, risk))
+
     def test_draft_fork_stale_and_links(self):
         self.pr["draft"] = True
         self.assertTrue(self.merge())
@@ -289,6 +316,63 @@ class GateTests(unittest.TestCase):
         f.count = 1
         with self.assertRaises(ValueError):
             run(f, policy)
+
+    def test_final_pass_rechecks_eligible_heads_after_other_prs(self):
+        self.policy["approved_issues"] = {"99": dict(self.entry, prerequisites={})}
+        owner = self
+        second_pr = copy.deepcopy(self.pr)
+        second_pr["number"] = 101
+
+        class Fake:
+            reads = []
+            changed = False
+            fail_final = False
+
+            def get(self, suffix, paginate=False):
+                self.reads.append(suffix)
+                if suffix == "":
+                    return {"full_name": REPO, "default_branch": "main"}
+                if suffix == "branches/main":
+                    return {"commit": {"sha": BASE}}
+                if suffix == "rulesets/30688491":
+                    return owner.rules
+                if suffix.startswith("issues?"):
+                    return [owner.issue]
+                if suffix.startswith("pulls?"):
+                    return [owner.pr, second_pr]
+                if suffix.startswith("issues/99/dependencies/"):
+                    return []
+                if suffix == "pulls/100":
+                    if self.changed and self.fail_final:
+                        raise ValueError("head unavailable")
+                    pr = copy.deepcopy(owner.pr)
+                    if self.changed:
+                        pr["head"]["sha"] = BASE
+                    return pr
+                if suffix == "pulls/101":
+                    self.changed = True
+                    return second_pr
+                if suffix.endswith("/files?per_page=100"):
+                    return owner.files
+                if suffix.endswith("/reviews?per_page=100"):
+                    return owner.reviews
+                if suffix.startswith("commits/"):
+                    return {"total_count": len(owner.checks), "check_runs": owner.checks}
+                owner.fail(f"unexpected API call: {suffix}")
+
+            def graph(self, number):
+                return owner.graph
+
+        api = Fake()
+        results = run(api, self.policy)
+        self.assertFalse(results["merge"][0]["eligible"])
+        self.assertIn("head changed during audit", results["merge"][0]["reasons"])
+        self.assertTrue(results["merge"][1]["eligible"])
+        self.assertEqual(api.reads[-3:], ["branches/main", "pulls/100", "pulls/101"])
+        api = Fake()
+        api.fail_final = True
+        with self.assertRaises(ValueError):
+            run(api, self.policy)
 
 
 if __name__ == "__main__":

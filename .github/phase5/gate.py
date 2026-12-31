@@ -6,8 +6,8 @@ from pathlib import PurePosixPath
 BLOCK = {"agent:blocked", "agent:needs-human", "agent:tracking", "duplicate"}
 RISKS = {"risk:a0", "risk:a1", "risk:a2"}
 SENSITIVE = re.compile(
-    r"(^|[/. _-])(auth|authorization|cognito|iam|secret|security|migration|"
-    r"deploy|terraform|infra(?:structure)?|release|billing|credential|oidc|"
+    r"(^|[/. _-])(auth|authorization|cognito|iam|secrets?|security|migrations?|"
+    r"deploy|terraform|infra(?:structure)?|release|billing|credentials?|oidc|"
     r"workflow|policy|agent|database|data-api|mutation|idempotency|reconciliation)([/. _-]|$)",
     re.I,
 )
@@ -16,7 +16,9 @@ PROTECTED_FILES = {"agents.md", "readme.md", "package.json", "pnpm-lock.yaml",
                    "pnpm-workspace.yaml", "tsconfig.json"}
 PROTECTED_PATHS = {"docs/architecture.md", "docs/aws-hosting.md", "docs/aurora-validation.md",
                    "docs/agent-delivery.md", "docs/local-development.md", "docs/phase5-pilot.md",
-                   "apps/web/vite.config.ts"}
+                   "apps/web/vite.config.ts", "apps/web/src/graphql/client.ts",
+                   "apps/web/src/router.tsx"}
+TOOL_CONFIG = re.compile(r"(^|[._-])config([._-]|$)", re.I)
 
 
 def labels(issue):
@@ -31,12 +33,14 @@ def safe_path(path, risk):
     # Reject normalization tricks, hidden/control files, security and production paths.
     if not isinstance(path, str) or not path or "\\" in path:
         return False
-    if str(PurePosixPath(path)) != path or any(p in {"", ".", ".."} for p in path.split("/")):
+    if str(PurePosixPath(path)) != path or any(
+            not part or part.startswith(".") for part in path.split("/")):
         return False
     p = path.lower()
     if any(ord(c) < 32 or ord(c) > 126 for c in path):
         return False
     if (p.startswith(PROTECTED_PREFIX) or PurePosixPath(p).name in PROTECTED_FILES
+            or TOOL_CONFIG.search(PurePosixPath(p).name)
             or p in PROTECTED_PATHS or SENSITIVE.search(p)
             or not p.endswith((".md", ".ts", ".tsx", ".css", ".scss"))):
         return False

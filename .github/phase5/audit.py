@@ -147,11 +147,13 @@ def run(api, policy):
                 approved_sha = owner_approval(comments, policy["maintainer"], sha)
                 reasons = merge_decision(pr, entry, issue, deps, proofs, files, checks,
                                          reviews, graph, rules, initial_main, policy, approved_sha)
-                if api.get(f"pulls/{n}")["head"]["sha"] != sha:
-                    reasons.append("head changed during audit")
         results["merge"].append({"pr": n, "head": sha, "eligible": not reasons, "reasons": reasons})
     if api.get("branches/main")["commit"]["sha"] != initial_main:
         raise ValueError("main changed during audit; discard decisions")
+    for candidate in results["merge"]:
+        if candidate["eligible"] and api.get(f"pulls/{candidate['pr']}")["head"]["sha"] != candidate["head"]:
+            candidate["eligible"] = False
+            candidate["reasons"].append("head changed during audit")
     # Never use the output as a write credential or reusable approval.
     return results
 
