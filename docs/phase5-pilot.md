@@ -59,6 +59,7 @@ Separate activation review must:
 Proposed Copilot shared automation limits: 100 AI credits per run, 300/day, 1500/week, 5000/month. These are configuration proposals, not applied billing controls and not a cap on all Copilot sessions or Agent Merge. Each run must be bounded by the native per-run limit; daily/weekly/monthly stop new runs, not an already running session. Verify actual plan/UI availability before enabling. Review spend after ten successful PRs; no billing change in this pilot.
 
 Official references:
+
 - [GitHub auto-merge](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository)
 - [Agent Merge policies](https://docs.github.com/en/copilot/how-tos/copilot-on-github/set-up-copilot/configure-agent-merge)
 - [Copilot cloud agent API](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-via-the-api)

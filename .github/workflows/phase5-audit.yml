@@ -26,14 +26,6 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
       - run: python3 -m unittest discover -s .github/phase5 -p 'test_*.py' -v
-      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
-        with:
-          node-version-file: .nvmrc
-      - run: corepack enable
-      - run: corepack pnpm install --frozen-lockfile
-      - run: |
-          corepack pnpm exec prettier --write docs/phase5-pilot.md
-          git diff -- docs/phase5-pilot.md
 
   dry-run:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Sander-HST/torque-tend' && github.actor == 'Sander-HST'
