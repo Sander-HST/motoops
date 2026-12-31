@@ -23,7 +23,6 @@ Official references:
 - [GitHub token event behavior](https://docs.github.com/en/actions/concepts/security/github_token)
 - [Copilot automation credit limits](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/create-automations)
 
-
 ## Phase 5C — bounded candidate #69 and owner-only rehearsal
 
 On 2026-12-31, the first owner-triggered main [audit](https://github.com/Sander-HST/torque-tend/actions/runs/52979370983) passed 31 synthetic tests and denied all 21 open issues. The [executor rehearsal](https://github.com/Sander-HST/torque-tend/actions/runs/52979444689) failed closed because the ruleset could not be fully verified. The owner UI showed ruleset 30688491 active for main, no bypass actors, required quality/codeql checks, current base, resolved conversations and automatic Copilot re-review. UI evidence is point-in-time only, not an authorization token.
