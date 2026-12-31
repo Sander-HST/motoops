@@ -27,11 +27,9 @@ Example schema (fictional IDs; **not** pre-approved):
 }
 ```
 
-| Risk                       | Policy                                                                                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A0                         | In this initial pilot, only exact reviewed Markdown documentation paths outside protected/security/governance docs. No deletes or renames. No blanket authorization.                                              |
-| A1                         | Exact reviewed frontend/documentation files, independent approval on current SHA plus an unedited PR comment `/phase5 approve <head-sha>` by Sander-HST (OWNER); a later `/phase5 revoke` cancels it.             |
-| A2 / missing / conflicting | Never auto-merge or dispatch. Human handling; security, authentication/authorization, tenancy, IAM, secrets, migrations, deployment, shared contracts, dependency/toolchain and policy changes remain human-only. |
+- **A0:** In this initial pilot, only exact reviewed Markdown documentation paths outside protected/security/governance docs. No deletes or renames. No blanket authorization.
+- **A1:** Exact reviewed frontend/documentation files, independent approval on current SHA plus an unedited PR comment `/phase5 approve <head-sha>` by Sander-HST (OWNER); a later `/phase5 revoke` cancels it.
+- **A2 / missing / conflicting:** Never auto-merge or dispatch. Human handling; security, authentication/authorization, tenancy, IAM, secrets, migrations, deployment, shared contracts, dependency/toolchain and policy changes remain human-only.
 
 A0 and A1 additionally require at most 20 changed files / 500 changed lines, same-repo ready PR targeting main, exactly one verified closing issue, active expected ruleset, clean/current base, required checks from GitHub Actions app ID 15368 on the exact head SHA with success (not skipped or neutral), complete resolved review threads, latest independent approving review from an explicitly trusted reviewer, no outstanding changes requested. Copilot is **not** trusted by default. Its auto-approval is not enabled. A future approver must be explicitly verified and configured with separate consent. The reviewer's identity must differ from the PR author; latest revision must be approved. A1 owner comment does not substitute for independent review. Missing, truncated, stale or failed API evidence means deny; do not infer acceptance from comments or from a label.
 
