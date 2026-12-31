@@ -194,6 +194,8 @@ class GateTests(unittest.TestCase):
     def test_sensitive_and_toolchain_paths_deny_merge_and_dispatch(self):
         paths = [
             ("docs/secrets.md", "risk:a0"),
+            ("docs/phase5-activation.md", "risk:a0"),
+            ("docs/phase5-any-governance.md", "risk:a1"),
             ("docs/migrations.md", "risk:a0"),
             ("docs/credentials.md", "risk:a0"),
             ("docs/authentication.md", "risk:a0"),
@@ -286,12 +288,14 @@ class GateTests(unittest.TestCase):
     def test_checked_in_policy_inert(self):
         policy = json.loads((ROOT / "policy.json").read_text())
         self.assertEqual(policy["mode"], "dry-run")
-        self.assertEqual(policy["approved_issues"], {})
+        self.assertEqual(set(policy["approved_issues"]), {"69"})
+        self.assertEqual(policy["approved_issues"]["69"]["allowed_paths"], ["docs/user-guide.md"])
         self.assertEqual(policy["trusted_reviewers"], [])
 
 
     def test_read_only_end_to_end_and_stale_base(self):
         policy = json.loads((ROOT / "policy.json").read_text())
+        policy["approved_issues"] = {}  # this fixture exercises an empty policy
         owner, pr, issue, rules = self, self.pr, self.issue, self.rules
 
         class Fake:
