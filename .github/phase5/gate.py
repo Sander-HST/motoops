@@ -14,8 +14,9 @@ SENSITIVE = re.compile(
 PROTECTED_PREFIX = (".", "infra/", "infrastructure/", "apps/api/", "packages/", "scripts/")
 PROTECTED_FILES = {"agents.md", "readme.md", "package.json", "pnpm-lock.yaml",
                    "pnpm-workspace.yaml", "tsconfig.json"}
-DOCS_DENY = {"docs/architecture.md", "docs/aws-hosting.md", "docs/aurora-validation.md",
-             "docs/agent-delivery.md", "docs/local-development.md"}
+PROTECTED_PATHS = {"docs/architecture.md", "docs/aws-hosting.md", "docs/aurora-validation.md",
+                   "docs/agent-delivery.md", "docs/local-development.md", "docs/phase5-pilot.md",
+                   "apps/web/vite.config.ts"}
 
 
 def labels(issue):
@@ -36,7 +37,7 @@ def safe_path(path, risk):
     if any(ord(c) < 32 or ord(c) > 126 for c in path):
         return False
     if (p.startswith(PROTECTED_PREFIX) or PurePosixPath(p).name in PROTECTED_FILES
-            or p in DOCS_DENY or SENSITIVE.search(p)
+            or p in PROTECTED_PATHS or SENSITIVE.search(p)
             or not p.endswith((".md", ".ts", ".tsx", ".css", ".scss"))):
         return False
     if risk == "risk:a0":
@@ -76,7 +77,10 @@ def readiness(issue, entry, deps, proofs, policy):
     if (entry.get("title") != issue["title"] or entry.get("body_sha256") != digest(issue["body"])):
         reasons.append("issue scope differs from trusted policy")
     expected = entry.get("prerequisites")
-    if not isinstance(expected, dict) or set(map(str, (d["number"] for d in deps))) != set(expected):
+    if (not isinstance(expected, dict) or len(deps) != len(expected)
+            or any(d.get("repository_url") != f"https://api.github.com/repos/{policy['repository']}"
+                   for d in deps)
+            or set(map(str, (d["number"] for d in deps))) != set(expected)):
         reasons.append("native dependency set differs from reviewed prerequisites")
     else:
         for dep in deps:
@@ -141,7 +145,7 @@ def merge_decision(pr, entry, issue, deps, proofs, files, checks, reviews,
     # Latest substantive review per actor; no self approval or stale approval.
     latest = {}
     for review in sorted(reviews, key=lambda x: (x.get("submitted_at") or "", x["id"])):
-        if review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED", "COMMENTED"}:
+        if review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
             latest[review["user"]["login"]] = review
     if any(r["state"] == "CHANGES_REQUESTED" for r in latest.values()):
         reasons.append("outstanding changes requested")

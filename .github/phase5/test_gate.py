@@ -25,7 +25,8 @@ class GateTests(unittest.TestCase):
         self.entry = {"title": self.issue["title"], "body_sha256": digest(self.issue["body"]),
                       "risk": "risk:a0", "allowed_paths": ["docs/user-guide.md"],
                       "prerequisites": {"7": 71}, "acceptance_attested": True}
-        self.deps = [{"number": 7, "state": "closed", "state_reason": "completed"}]
+        self.deps = [{"number": 7, "state": "closed", "state_reason": "completed",
+                      "repository_url": f"https://api.github.com/repos/{REPO}"}]
         self.proofs = {"7": {"number": 71, "merged": True, "merge_commit_sha": BASE,
                             "verified_closing_issue": 7, "merged_into_current_main": True,
                             "base": {"ref": "main", "repo": {"full_name": REPO}}}}
@@ -106,6 +107,20 @@ class GateTests(unittest.TestCase):
             self.assertTrue(self.dispatch())
             self.proofs["7"][key] = original
 
+    def test_dependency_repository_identity(self):
+        for url in ["https://api.github.com/repos/other/repo", None,
+                    f"https://api.github.com/repos/{REPO}/extra"]:
+            with self.subTest(url=url):
+                self.deps[0]["repository_url"] = url
+                self.assertIn("native dependency set differs from reviewed prerequisites", self.merge())
+                self.assertIn("native dependency set differs from reviewed prerequisites", self.dispatch())
+        del self.deps[0]["repository_url"]
+        self.assertIn("native dependency set differs from reviewed prerequisites", self.dispatch())
+        self.deps[0]["repository_url"] = f"https://api.github.com/repos/{REPO}"
+        self.deps.append(dict(self.deps[0], repository_url="https://api.github.com/repos/other/repo"))
+        self.assertTrue(self.merge())
+        self.assertTrue(self.dispatch())
+
     def test_active_slot_and_assignee(self):
         self.assertTrue(self.dispatch(prs=[{"draft": True}]))
         self.assertTrue(self.dispatch(issues=[{"assignees": [{"login": "Copilot"}], "labels": []}]))
@@ -136,12 +151,40 @@ class GateTests(unittest.TestCase):
         self.graph["reviewThreads"]["pageInfo"]["hasNextPage"] = True
         self.assertTrue(self.merge())
 
+    def test_comments_do_not_replace_substantive_reviews(self):
+        comment = {"id": 3, "user": {"login": "trusted-reviewer"}, "state": "COMMENTED",
+                   "commit_id": SHA, "submitted_at": "2026-12-30T14:00:00Z"}
+        self.reviews.append(comment)
+        self.assertEqual(self.merge(), [])
+        self.reviews.extend([
+            {"id": 2, "user": {"login": "other-reviewer"}, "state": "CHANGES_REQUESTED",
+             "commit_id": SHA, "submitted_at": "2026-12-30T13:00:00Z"},
+            dict(comment, id=4, user={"login": "other-reviewer"}),
+        ])
+        self.assertIn("outstanding changes requested", self.merge())
+        self.reviews.append(dict(comment, id=5, user={"login": "other-reviewer"},
+                                 state="DISMISSED", submitted_at="2026-12-30T15:00:00Z"))
+        self.assertEqual(self.merge(), [])
+
     def test_protected_paths_and_renames(self):
         for p in [".github/workflows/ci.yml", "docs/architecture.md", "docs/auth.md",
                   "docs/../README.md", "docs//guide.md", "apps/api/file.ts",
-                  "docs/AGENTS.md", "docs/user-guide.md\\else"]:
+                  "docs/AGENTS.md", "docs/user-guide.md\\else", "docs/phase5-pilot.md",
+                  "apps/web/vite.config.ts"]:
             self.assertFalse(safe_path(p, "risk:a0"))
             self.assertFalse(safe_path(p, "risk:a1"))
+        for path, risk in [("docs/phase5-pilot.md", "risk:a0"),
+                           ("docs/phase5-pilot.md", "risk:a1"),
+                           ("apps/web/vite.config.ts", "risk:a1")]:
+            with self.subTest(path=path, risk=risk):
+                self.issue["labels"] = lab("agent:ready", risk)
+                self.entry.update(risk=risk, allowed_paths=[path])
+                self.files[0]["filename"] = path
+                self.assertIn("unsafe or missing reviewed file scope", self.dispatch())
+                self.assertIn("out-of-scope or protected file change", self.merge(SHA))
+        self.issue["labels"] = lab("agent:ready", "risk:a0")
+        self.entry.update(risk="risk:a0", allowed_paths=["docs/user-guide.md"])
+        self.files[0]["filename"] = "docs/user-guide.md"
         self.files[0]["status"] = "renamed"
         self.assertTrue(self.merge())
         self.files[0]["status"] = "modified"
@@ -165,6 +208,33 @@ class GateTests(unittest.TestCase):
         self.assertTrue(rules_ok(self.rules, self.policy))
         self.rules["bypass_actors"] = [{"actor_id": 1}]
         self.assertTrue(self.merge())
+        del self.rules["bypass_actors"]
+        self.assertFalse(rules_ok(self.rules, self.policy))
+        self.assertIn("required ruleset not verified", self.merge())
+
+    def test_hosted_audit_without_bypass_evidence_denies_dispatch(self):
+        self.policy["approved_issues"] = {"99": dict(self.entry, prerequisites={})}
+        del self.rules["bypass_actors"]
+        owner = self
+
+        class Fake:
+            def get(self, suffix, paginate=False):
+                if suffix == "":
+                    return {"full_name": REPO, "default_branch": "main"}
+                if suffix == "branches/main":
+                    return {"commit": {"sha": BASE}}
+                if suffix == "rulesets/30688491":
+                    return owner.rules
+                if suffix.startswith("issues?"):
+                    return [owner.issue]
+                if suffix.startswith("pulls?") or suffix.startswith("issues/99/dependencies/"):
+                    return []
+                owner.fail(f"unexpected API call: {suffix}")
+
+        results = run(Fake(), self.policy)
+        self.assertFalse(results["rules_verified"])
+        self.assertFalse(results["dispatch"][0]["eligible"])
+        self.assertIn("required ruleset not verified", results["dispatch"][0]["reasons"])
 
     def test_missing_evidence_raises_not_passes(self):
         del self.graph["reviewThreads"]
