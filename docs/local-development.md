@@ -149,7 +149,7 @@ List queries retain their existing array result shape and accept optional `limit
 
 JSON/JSONB values use the same lossless parser for TCP and Data API results: safe integer literals remain numbers, while fractional, exponent-form, or unsafe integer literals remain strings to avoid JavaScript precision loss.
 
-The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory, and Apollo Server's `@graphql-tools/utils` to a patched version; revisit these overrides when upstream updates those dependencies.
+The workspace overrides Drizzle Kit's transitive `@esbuild-kit/core-utils` esbuild version to avoid a known development-server advisory, Apollo Server's `@graphql-tools/utils` to a patched version, and Nest GraphQL's `ws` to 8.23.4 for GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, and GHSA-25qv-j4h4-x525. Revisit these overrides when upstream updates those dependencies.
 
 The models include user-owned motorcycles, odometer readings, maintenance templates and events, repairs, suppliers, and parts, with creation and update timestamps. Owner-qualified foreign keys reject cross-user relationships; deleting a referenced template, supplier, or repair requires removing its references first. User deletion cascades to owned data.
 
