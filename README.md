@@ -34,7 +34,7 @@ corepack pnpm test:e2e
 corepack pnpm build
 ```
 
-The web app has protected routes, session lifecycle UX and generated GraphQL operation types. The garage displays the authenticated user's motorcycle list; maintenance remains a placeholder. Browser route protection is a user-experience boundary, not API authorization. The browser currently supports development mock login only; the API's Cognito/Lambda integration does not implement browser sign-in.
+The web app has protected routes, session lifecycle UX and generated GraphQL operation types. The garage displays the authenticated user's motorcycle list; maintenance remains a placeholder. Browser route protection is a user-experience boundary, not API authorization. Browser authentication supports the configured Cognito Hosted UI authorization-code/PKCE flow and an explicitly local development mock; offline implementation is not evidence of live Cognito or production readiness.
 
 `corepack pnpm test:e2e` runs Chromium browser tests for login, GraphQL rendering, expired sessions and API error UX. Install the browser once with `corepack pnpm exec playwright install chromium`. The suite intercepts synthetic GraphQL responses; API isolation and validation tests run separately.
 

@@ -42,7 +42,7 @@ export function LoginPage() {
           Signed in{session?.subject ? ` as ${session.subject}` : ""}.
         </p>
       )}
-      {adapter.mode === "mock" ? (
+      {import.meta.env.DEV && adapter.mode === "mock" ? (
         <form
           className="mt-6 grid gap-4"
           onSubmit={(event) => {
@@ -71,12 +71,25 @@ export function LoginPage() {
             user; it is not an authentication credential.
           </p>
         </form>
+      ) : adapter.mode === "oidc" ? (
+        <div className="mt-6 grid gap-3">
+          <Button
+            type="button"
+            disabled={status === "loading"}
+            onClick={() => void signIn(adapter.consumeReturnTo())}
+          >
+            Continue with Cognito
+          </Button>
+          <p className="text-xs leading-relaxed text-[#66766b]">
+            You will be redirected to your configured identity provider.
+          </p>
+        </div>
       ) : status !== "error" ? (
         <p
           role="alert"
           className="mt-5 rounded-md bg-[#fff4ec] p-3 text-sm text-[#7b3518]"
         >
-          {error || "Production authentication is not implemented."}
+          {error || "Production sign-in configuration is missing or invalid."}
         </p>
       ) : null}
     </section>
