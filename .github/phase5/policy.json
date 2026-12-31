@@ -1,0 +1,12 @@
+{
+  "repository": "Sander-HST/torque-tend",
+  "base": "main",
+  "ruleset_id": 30688491,
+  "maintainer": "Sander-HST",
+  "mode": "dry-run",
+  "max_active": 1,
+  "required_checks": {"quality": 15368, "codeql": 15368},
+  "trusted_reviewers": [],
+  "approved_issues": {},
+  "proposed_automation_credits": {"per_run": 100, "daily": 300, "weekly": 1500, "monthly": 5000}
+}

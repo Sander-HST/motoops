@@ -1,0 +1,19 @@
+{
+  "repository": "Sander-HST/torque-tend",
+  "titles": {
+    "7": "[B04] Maintenance rules and scheduling engine",
+    "11": "[W02] GraphQL typed client, login and session UX",
+    "51": "[B02a.1] Data API adapter and bounded repository operations",
+    "52": "[B02a.2] Durable mutation idempotency and reconciliation",
+    "53": "[B02a.3] Cognito access-token authentication and stable principals",
+    "54": "[B02a.4b] Authenticated Lambda runtime and final artifact integration",
+    "55": "[I03a] Integrate the serverless API artifact with release workflows",
+    "63": "[W02a] Cognito SPA sign-in and production session lifecycle",
+    "64": "[B04a] Enable maintenance mutations through durable reconciliation"
+  },
+  "add_labels": {
+    "63": ["agent:backlog", "risk:a2"],
+    "64": ["agent:backlog", "risk:a2"]
+  },
+  "add_blocked_by": {"63": [11, 53, 54], "64": [7, 51, 52, 54], "55": [63]}
+}
