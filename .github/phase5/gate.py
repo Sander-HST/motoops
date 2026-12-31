@@ -6,8 +6,8 @@ from pathlib import PurePosixPath
 BLOCK = {"agent:blocked", "agent:needs-human", "agent:tracking", "duplicate"}
 RISKS = {"risk:a0", "risk:a1", "risk:a2"}
 SENSITIVE = re.compile(
-    r"(^|[/. _-])(auth|authorization|cognito|iam|secrets?|security|migrations?|"
-    r"deploy|terraform|infra(?:structure)?|release|billing|credentials?|oidc|"
+    r"(^|[/. _-])(auth|authentication|authorization|cognito|iam|secrets?|security|migrations?|"
+    r"deploy|deployment|terraform|infra(?:structure)?|release|billing|credentials?|oidc|"
     r"workflow|policy|agent|database|data-api|mutation|idempotency|reconciliation)([/. _-]|$)",
     re.I,
 )
@@ -17,6 +17,7 @@ PROTECTED_FILES = {"agents.md", "readme.md", "package.json", "pnpm-lock.yaml",
 PROTECTED_PATHS = {"docs/architecture.md", "docs/aws-hosting.md", "docs/aurora-validation.md",
                    "docs/agent-delivery.md", "docs/local-development.md", "docs/phase5-pilot.md",
                    "apps/web/vite.config.ts", "apps/web/src/graphql/client.ts",
+                   "apps/web/src/graphql/generated.ts", "apps/web/src/graphql/operations.ts",
                    "apps/web/src/router.tsx"}
 TOOL_CONFIG = re.compile(r"(^|[._-])config([._-]|$)", re.I)
 
