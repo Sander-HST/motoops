@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { URL } from "node:url";
 import assert from "node:assert/strict";
 
@@ -21,6 +22,14 @@ test("workspace package names use the TorqueTend scope", async () => {
     const manifest = JSON.parse(await readFile(new URL(path, import.meta.url)));
     assert.equal(manifest.name, name);
   }
+});
+
+test("Nest GraphQL resolves the patched ws version", () => {
+  const apiRequire = createRequire(
+    new URL("../apps/api/package.json", import.meta.url),
+  );
+  const graphqlRequire = createRequire(apiRequire.resolve("@nestjs/graphql"));
+  assert.equal(graphqlRequire("ws/package.json").version, "8.23.4");
 });
 
 test("local database example matches Compose defaults", async () => {
