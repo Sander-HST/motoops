@@ -10,7 +10,7 @@ The pilot deliberately ships **no merge or assignment write executor**. The dete
 
 ## Decision contract
 
-The reviewed policy file `.github/phase5/policy.json` must be read from protected main. Initially its approved issue and reviewer allowlists are empty. To qualify, a future reviewed policy entry must pin the issue number, exact title, SHA-256 of current body (UTF-8; empty body hashes as empty string), risk, allowed paths (exact paths, not globs), native prerequisite issue-to-merged-PR mapping, and explicit maintainer attestation of prerequisite acceptance evidence. The `agent:ready` label is separately required; never upgrade risk or readiness automatically. Closed issues that lack evidence, unplanned closure and changed native dependencies fail closed. Verify the prerequisite PR merged into main, linked the issue, and its merge commit is in the current main history. Changes to trusted policy itself always require human merge.
+The reviewed policy file `.github/phase5/policy.json` must be read from protected main. Initially its approved issue and reviewer allowlists are empty. To qualify, a future reviewed policy entry must pin the issue number, exact title, SHA-256 of current body (UTF-8; empty body hashes as empty string), risk, allowed paths (exact paths, not globs), native prerequisite issue-to-merged-PR mapping, and explicit maintainer attestation of prerequisite acceptance evidence. Prerequisites must belong to this repository; missing or foreign repository identity fails closed. The `agent:ready` label is separately required; never upgrade risk or readiness automatically. Closed issues that lack evidence, unplanned closure and changed native dependencies fail closed. Verify the prerequisite PR merged into main, linked the issue, and its merge commit is in the current main history. Changes to trusted policy itself always require human merge.
 
 Example schema (fictional IDs; **not** pre-approved):
 
@@ -39,18 +39,20 @@ Dispatch considers only open, unassigned, approved A0/A1 issues with live exact 
 
 ```sh
 python3 -m unittest discover -s .github/phase5 -p 'test_*.py' -v
-# With an already authorized gh session:
+# With a maintainer gh session authorized to read ruleset bypass actors:
 python3 .github/phase5/audit.py
 python3 .github/phase5/repair_metadata.py
 ```
 
-The audit emits candidate decisions and reasons, not commands. It rechecks main and candidate head at audit end. Repository API calls are GET plus a read-only GraphQL query. Failures do not emit partial eligibility. Run from a trusted checkout only; output is not an authorization token. The live audit is manual-only from main in Actions.
+The audit emits candidate decisions and reasons, not commands. It rechecks main and then eligible candidate heads in a final pass. These sequential reads are not an atomic snapshot; any evidence may change afterward. Repository API calls are GET plus a read-only GraphQL query. Failures do not emit partial eligibility. Run from a trusted checkout of protected main only; output is not an authorization token.
+
+The manually dispatched Actions audit uses a read-only token. GitHub only returns `bypass_actors` to callers with write access to the ruleset, so the hosted audit cannot verify the ruleset and must deny all candidates when that field is omitted. Do not increase workflow permissions or supply a privileged token. For full verification, an authorized maintainer may run the same read-only CLI audit locally from trusted main with an existing session able to read bypass actors; if the field is absent or not empty, verification still fails closed. See [GitHub's ruleset API](https://docs.github.com/rest/repos/rules#get-a-repository-ruleset).
 
 The limited metadata manifest covers new #63 and #64 (backlog/A2; no readiness), native explicit dependencies #63→#11/#53/#54 and #64→#7/#51/#52/#54, and #55→#63 (explicit prerequisite from #63). Do not convert conditional W04 production maintenance gating into a blanket W04 dependency: local work is allowed. I02 contract coordination is not a hard prerequisite for #63. Do not rerun the historical phase 1 inventory. An authorized maintainer can apply only the reviewed additions with `python3 .github/phase5/repair_metadata.py --apply`; the helper defaults dry-run and verifies idempotence. It is not invoked by a workflow.
 
 Separate activation review must:
 
-1. Merge this PR manually, run the live audit on main, review its evidence, exercise a positive candidate and negative fixture cases and check API pagination and reviewer identity in live GitHub. Verify rule/check identifiers, compare behavior, reviewer/issue linkage and absence of unexpected permissions.
+1. Merge this PR manually, run the maintainer CLI audit from trusted main, review its evidence, exercise a positive candidate and negative fixture cases and check API pagination and reviewer identity in live GitHub. Verify rule/check identifiers, compare behavior, reviewer/issue linkage and absence of unexpected permissions. The hosted read-only audit cannot substitute for bypass-actor verification.
 2. Select bounded pilot issue(s), explicitly maintain approved scope and reviewer allowlist. For a native Copilot approval policy, verify path controls and independent review evidence before enabling it. Approval and auto-merge settings are still off; confirm before changing them.
 3. Propose a separate privileged executor PR and review it. Never set native auto-merge early: a new push may invalidate evidence. Re-read all guards and head/base immediately before a SHA-bound merge operation with GitHub's normal rules enforced; no bypass, no arbitrary ref or shell injection from issue/PR contents. Review whether a native merge queue or additional enforced gate is possible. External writers and TOCTOU must be considered; use conservative one-run concurrency, idempotency, exact SHA, and fail closed. Do not make the eligibility check required for all PRs (that would block manual A2 merges).
 4. Prefer native Copilot shared automation for a maintainer-authorized `agent:ready` event (or a successful merged-PR dependency scan) only if its tools and identity can enforce the same eligibility gates; use no unrestricted story runner, no PAT in untrusted jobs. If the interface cannot enforce one slot and read-only evidence / bounded writes, keep assignment manual pending an explicitly approved executor. GitHub API assignment requires a user token; do not add one in this PR. No assignment even after an issue closes without approved readiness and merged evidence.
