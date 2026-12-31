@@ -3,9 +3,9 @@ name: Phase 5 governance audit
 on:
   pull_request:
     paths:
-      - '.github/phase5/**'
-      - '.github/workflows/phase5-audit.yml'
-      - 'docs/phase5-pilot.md'
+      - ".github/phase5/**"
+      - ".github/workflows/phase5-audit.yml"
+      - "docs/phase5-pilot.md"
   workflow_dispatch:
 
 permissions:

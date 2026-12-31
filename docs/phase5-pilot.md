@@ -21,16 +21,16 @@ Example schema (fictional IDs; **not** pre-approved):
     "body_sha256": "<64 hex digest from exact body>",
     "risk": "risk:a0",
     "allowed_paths": ["docs/user-guide.md"],
-    "prerequisites": {"7": 71},
+    "prerequisites": { "7": 71 },
     "acceptance_attested": true
   }
 }
 ```
 
-| Risk | Policy |
-| --- | --- |
-| A0 | In this initial pilot, only exact reviewed Markdown documentation paths outside protected/security/governance docs. No deletes or renames. No blanket authorization. |
-| A1 | Exact reviewed frontend/documentation files, independent approval on current SHA plus an unedited PR comment `/phase5 approve <head-sha>` by Sander-HST (OWNER); a later `/phase5 revoke` cancels it. |
+| Risk                       | Policy                                                                                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A0                         | In this initial pilot, only exact reviewed Markdown documentation paths outside protected/security/governance docs. No deletes or renames. No blanket authorization.                                              |
+| A1                         | Exact reviewed frontend/documentation files, independent approval on current SHA plus an unedited PR comment `/phase5 approve <head-sha>` by Sander-HST (OWNER); a later `/phase5 revoke` cancels it.             |
 | A2 / missing / conflicting | Never auto-merge or dispatch. Human handling; security, authentication/authorization, tenancy, IAM, secrets, migrations, deployment, shared contracts, dependency/toolchain and policy changes remain human-only. |
 
 A0 and A1 additionally require at most 20 changed files / 500 changed lines, same-repo ready PR targeting main, exactly one verified closing issue, active expected ruleset, clean/current base, required checks from GitHub Actions app ID 15368 on the exact head SHA with success (not skipped or neutral), complete resolved review threads, latest independent approving review from an explicitly trusted reviewer, no outstanding changes requested. Copilot is **not** trusted by default. Its auto-approval is not enabled. A future approver must be explicitly verified and configured with separate consent. The reviewer's identity must differ from the PR author; latest revision must be approved. A1 owner comment does not substitute for independent review. Missing, truncated, stale or failed API evidence means deny; do not infer acceptance from comments or from a label.
@@ -51,6 +51,7 @@ The audit emits candidate decisions and reasons, not commands. It rechecks main 
 The limited metadata manifest covers new #63 and #64 (backlog/A2; no readiness), native explicit dependencies #63→#11/#53/#54 and #64→#7/#51/#52/#54, and #55→#63 (explicit prerequisite from #63). Do not convert conditional W04 production maintenance gating into a blanket W04 dependency: local work is allowed. I02 contract coordination is not a hard prerequisite for #63. Do not rerun the historical phase 1 inventory. An authorized maintainer can apply only the reviewed additions with `python3 .github/phase5/repair_metadata.py --apply`; the helper defaults dry-run and verifies idempotence. It is not invoked by a workflow.
 
 Separate activation review must:
+
 1. Merge this PR manually, run the live audit on main, review its evidence, exercise a positive candidate and negative fixture cases and check API pagination and reviewer identity in live GitHub. Verify rule/check identifiers, compare behavior, reviewer/issue linkage and absence of unexpected permissions.
 2. Select bounded pilot issue(s), explicitly maintain approved scope and reviewer allowlist. For a native Copilot approval policy, verify path controls and independent review evidence before enabling it. Approval and auto-merge settings are still off; confirm before changing them.
 3. Propose a separate privileged executor PR and review it. Never set native auto-merge early: a new push may invalidate evidence. Re-read all guards and head/base immediately before a SHA-bound merge operation with GitHub's normal rules enforced; no bypass, no arbitrary ref or shell injection from issue/PR contents. Review whether a native merge queue or additional enforced gate is possible. External writers and TOCTOU must be considered; use conservative one-run concurrency, idempotency, exact SHA, and fail closed. Do not make the eligibility check required for all PRs (that would block manual A2 merges).
