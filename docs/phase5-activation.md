@@ -8,6 +8,7 @@ This follow-up to #65 is a stacked, read-only proposal. Do not merge before #65 
 - A merge proposal records the PR number and exact head SHA. A simulated writer tests the SHA-bound REST payload and rejects failed merge responses. No real writer is installed, so these tests cannot merge a PR.
 - An eligible dispatch is a proposal only. No assignment, issue closure, task initiation, or credit spending is performed.
 - Only a maintainer-triggered workflow on main is allowed to query live candidates. PR jobs run tests with a read-only token. There are no scheduled or event-triggered writes, secrets, or privileged PR checkouts.
+- Rehearsals are serialized per ref, independently of PR test runs. Validation failures report their reason; other error details are withheld to avoid exposing server responses or credentials.
 
 ## Activation prerequisites
 

@@ -1,9 +1,13 @@
 import copy
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 import unittest
+from unittest.mock import patch
 
-from executor import choose, rehearse, simulated_merge
+from executor import choose, main, rehearse, simulated_merge
 
 BASE = "b" * 64
 HEAD = "a" * 64
@@ -88,6 +92,27 @@ class ExecutorTests(unittest.TestCase):
         self.result["merge"].append(copy.deepcopy(self.result["merge"][0]))
         with self.assertRaises(ValueError):
             self.rehearse()
+
+    def test_main_reports_validation_errors_without_exposing_subprocess_details(self):
+        context = {"GITHUB_SHA": BASE, "GITHUB_REPOSITORY": REPO,
+                   "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                   "GITHUB_ACTOR": "Sander-HST", "GITHUB_TRIGGERING_ACTOR": "Sander-HST"}
+        errors = [ValueError("unverified rules or stale trusted checkout"),
+                  ValueError("unexpected pilot scope or proposed budget"),
+                  subprocess.CalledProcessError(1, ["gh", "sensitive argument"])]
+        for exc in errors:
+            with self.subTest(error=type(exc).__name__, detail=str(exc)):
+                output = StringIO()
+                with patch.dict("os.environ", context, clear=True), \
+                        patch("executor.rehearse", side_effect=exc), redirect_stdout(output):
+                    self.assertEqual(main(), 1)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result["error"], type(exc).__name__)
+                self.assertFalse(result["write_performed"])
+                if type(exc) is ValueError:
+                    self.assertEqual(result["message"], str(exc))
+                else:
+                    self.assertNotIn("sensitive argument", output.getvalue())
 
 
 if __name__ == "__main__":

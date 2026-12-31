@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase5-executor-rehearsal
+  group: phase5-executor-rehearsal-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

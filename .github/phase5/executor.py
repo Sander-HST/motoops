@@ -93,8 +93,11 @@ def main():
         result = rehearse(GitHub(REPO), policy, expected)
         print(json.dumps(result, indent=2))
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
-        print(json.dumps({"mode": "rehearsal", "write_performed": False,
-                          "error": type(exc).__name__}))
+        error = {"mode": "rehearsal", "write_performed": False,
+                 "error": type(exc).__name__}
+        if type(exc) is ValueError:
+            error["message"] = str(exc)
+        print(json.dumps(error))
         return 1
     return 0
 
