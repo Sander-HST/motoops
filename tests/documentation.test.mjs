@@ -30,7 +30,10 @@ test("AWS decision record captures the selected database and approval gates", as
   for (const requirement of [
     "Database selection accepted by the owner on 2026-12-28",
     "Explicit owner approval is required before provisioning",
-    "remaining hosting",
+    "Hosting baseline accepted by the owner on 2027-01-02",
+    "Plan-only Terraform implementation is approved",
+    "The accepted plan-only baseline is not that approval",
+    "€5–€10/month",
     "eu-west-1",
     "Lambda",
     "API Gateway HTTP API",

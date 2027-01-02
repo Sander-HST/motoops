@@ -58,9 +58,9 @@ Accepted decisions guide implementation; neither an accepted ADR nor a PR review
 
 ### ADR 006: AWS hosting, region, cost and operations
 
-See [ADR 006](aws-hosting.md), including the accepted database selection, remaining proposed hosting assumptions and approval gates.
+See [ADR 006](aws-hosting.md), including the accepted AWS hosting and database baseline for plan-only implementation, unresolved cost/engine qualification and separate provisioning and deployment approval gates.
 
-The proposed [deployment integration contract](aws-hosting.md#deployment-integration-contract) separates I02's plan-only infrastructure from B02a's Lambda, Cognito authentication and Data API implementation. Neither deployment nor authenticated smoke testing is available yet.
+The [deployment integration contract](aws-hosting.md#deployment-integration-contract) separates I02's plan-only infrastructure from B02a's Lambda, Cognito authentication and Data API implementation. Neither deployment nor authenticated smoke testing is available yet.
 
 ### ADR 007: Durable mutation reconciliation
 
