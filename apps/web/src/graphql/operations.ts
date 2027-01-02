@@ -13,6 +13,7 @@ export const MotorcyclesListOperation: TypedOperation<
   MotorcyclesListQuery,
   MotorcyclesListQueryVariables
 > = {
+  kind: "query",
   operationName: "MotorcyclesList",
   source: motorcyclesListSource,
 };
@@ -21,6 +22,7 @@ export const MotorcycleOperation: TypedOperation<
   MotorcycleQuery,
   MotorcycleQueryVariables
 > = {
+  kind: "query",
   operationName: "Motorcycle",
   source: motorcyclesListSource,
 };
@@ -29,6 +31,7 @@ export const CreateMotorcycleOperation: TypedOperation<
   CreateMotorcycleMutation,
   CreateMotorcycleMutationVariables
 > = {
+  kind: "mutation",
   operationName: "CreateMotorcycle",
   source: motorcyclesListSource,
 };

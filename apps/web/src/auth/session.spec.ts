@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  createAuthAdapter,
-  DevelopmentMockAuthAdapter,
-  sessionKey,
-} from "./session";
+import { createAuthAdapter, sessionKey } from "./session";
+import { DevelopmentMockAuthAdapter } from "./development-auth";
 
 afterEach(() => {
   window.sessionStorage.clear();
@@ -41,6 +38,19 @@ describe("development mock authentication", () => {
     expect(
       () => new DevelopmentMockAuthAdapter(window.sessionStorage, false),
     ).toThrow("only available in development");
+  });
+
+  it("fails closed when public OIDC settings are missing", async () => {
+    const adapter = createAuthAdapter(
+      { ...import.meta.env, VITE_AUTH_MODE: "oidc" },
+      true,
+    );
+
+    expect(adapter.mode).toBe("unavailable");
+    await expect(adapter.getSession()).rejects.toThrow(
+      "Production sign-in configuration is missing or invalid.",
+    );
+    expect(await adapter.requestHeaders()).toEqual({});
   });
 
   it("enforces the backend development subject validation", async () => {

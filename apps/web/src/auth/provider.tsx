@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -22,7 +23,7 @@ type AuthContextValue = {
   status: AuthStatus;
   session: AuthSession | null;
   error: string | null;
-  signIn(subject: string): Promise<void>;
+  signIn(input?: string): Promise<void>;
   signOut(): Promise<void>;
 };
 
@@ -38,9 +39,15 @@ export function AuthProvider({
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [session, setSession] = useState<AuthSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sessionRef = useRef<AuthSession | null>(null);
+  const operationRef = useRef(0);
 
   const expire = useCallback(() => {
-    adapter.clearSession();
+    const identity = sessionRef.current?.sessionId;
+    if (!identity) return;
+    operationRef.current += 1;
+    sessionRef.current = null;
+    void adapter.clearSession();
     setSession(null);
     setStatus("expired");
   }, [adapter]);
@@ -48,15 +55,24 @@ export function AuthProvider({
   useEffect(() => {
     let wasExpired = false;
     let active = true;
-    const handleExpired = () => {
+    const operation = operationRef.current;
+    const handleExpired = (event: Event) => {
+      const identity = (event as CustomEvent<{ identity?: string }>).detail
+        ?.identity;
+      if (identity && sessionRef.current) {
+        if (identity !== sessionRef.current.sessionId) return;
+        expire();
+        return;
+      }
+      if (sessionRef.current) return;
       wasExpired = true;
-      expire();
     };
     window.addEventListener(expiredEvent, handleExpired);
     adapter
       .getSession()
       .then((current) => {
-        if (!active) return;
+        if (!active || operationRef.current !== operation) return;
+        sessionRef.current = current;
         setSession(current);
         setStatus((previous) =>
           wasExpired || (!current && previous === "expired")
@@ -67,7 +83,7 @@ export function AuthProvider({
         );
       })
       .catch((cause: unknown) => {
-        if (!active) return;
+        if (!active || operationRef.current !== operation) return;
         setError(
           cause instanceof Error
             ? cause.message
@@ -83,21 +99,46 @@ export function AuthProvider({
 
   useEffect(() => {
     if (!session) return;
+    const operation = operationRef.current;
+    const renewEarly =
+      adapter.mode === "oidc" && session.refreshable ? 60_000 : 0;
     const timeout = window.setTimeout(
-      expire,
-      Math.max(0, session.expiresAt - Date.now()),
+      () => {
+        void adapter
+          .getSession()
+          .then((current) => {
+            if (operationRef.current !== operation) return;
+            if (current) {
+              sessionRef.current = current;
+              setSession(current);
+              setStatus("authenticated");
+              return;
+            }
+            expire();
+          })
+          .catch(() => {
+            if (operationRef.current !== operation) return;
+            expire();
+          });
+      },
+      Math.max(0, session.expiresAt - Date.now() - renewEarly),
     );
     return () => window.clearTimeout(timeout);
-  }, [expire, session]);
+  }, [adapter, expire, session]);
 
   const signIn = useCallback(
-    async (subject: string) => {
+    async (input?: string) => {
+      const operation = ++operationRef.current;
       setError(null);
       try {
-        const signedIn = await adapter.signIn(subject);
+        const signedIn = await adapter.signIn(input);
+        if (!signedIn) return;
+        if (operationRef.current !== operation) return;
+        sessionRef.current = signedIn;
         setSession(signedIn);
         setStatus("authenticated");
       } catch (cause) {
+        if (operationRef.current !== operation) return;
         setError(cause instanceof Error ? cause.message : "Sign-in failed.");
         setStatus("error");
       }
@@ -105,9 +146,12 @@ export function AuthProvider({
     [adapter],
   );
   const signOut = useCallback(async () => {
-    await adapter.signOut();
+    operationRef.current += 1;
+    sessionRef.current = null;
     setSession(null);
     setStatus("unauthenticated");
+    setError(null);
+    await adapter.signOut();
   }, [adapter]);
 
   const value = useMemo(
