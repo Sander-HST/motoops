@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   Link,
   Outlet,
@@ -11,6 +12,7 @@ import { ErrorState, LoadingState } from "./components/states";
 import { LoginPage } from "./auth/login";
 import { useAuth } from "./auth/provider";
 import { defaultAuthAdapter } from "./auth/session";
+import { safeReturnTo } from "./auth/config";
 import { Garage } from "./garage";
 
 const navigation = [
@@ -177,6 +179,33 @@ function Placeholder({
   );
 }
 
+function AuthCallbackPage() {
+  const { adapter, status, error } = useAuth();
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    window.location.replace(adapter.consumeReturnTo());
+  }, [adapter, status]);
+
+  if (status === "loading" || status === "authenticated") {
+    return <LoadingState />;
+  }
+  return (
+    <section>
+      <h1 className="text-3xl font-bold">Sign-in could not be completed</h1>
+      <p role="alert" className="mt-4 text-[#7b3518]">
+        {error || "Sign-in was cancelled or failed. Try again."}
+      </p>
+      <Link
+        to="/login"
+        className="mt-6 inline-block rounded text-sm font-bold text-[#a64c21] underline underline-offset-4"
+      >
+        Return to sign in
+      </Link>
+    </section>
+  );
+}
+
 const rootRoute = createRootRoute({
   component: Shell,
   pendingComponent: LoadingState,
@@ -196,6 +225,13 @@ const appRoute = createRoute({
       throw redirect({ to: "/login" });
     }
     if (!(await defaultAuthAdapter.getSession())) {
+      if (defaultAuthAdapter.mode === "oidc") {
+        const returnTo = safeReturnTo(
+          `${window.location.pathname}${window.location.search}${window.location.hash}`,
+          window.location.origin,
+        );
+        window.sessionStorage.setItem("torque-tend.oidc-return-to", returnTo);
+      }
       throw redirect({ to: "/login" });
     }
   },
@@ -216,6 +252,11 @@ const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
   component: LoginPage,
+});
+const authCallbackRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/auth/callback",
+  component: AuthCallbackPage,
 });
 const indexRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -240,6 +281,7 @@ const maintenanceRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
   loginRoute,
+  authCallbackRoute,
   appRoute.addChildren([indexRoute, garageRoute, maintenanceRoute]),
 ]);
 export const router = createRouter({ routeTree });
