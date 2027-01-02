@@ -1,6 +1,5 @@
 name: Agent implementation task
 description: A bounded, reviewable task with explicit prerequisites and validation
-labels: ["agent:backlog"]
 body:
   - type: textarea
     id: objective
@@ -27,7 +26,10 @@ body:
     id: dependencies
     attributes:
       label: Dependencies and gates
-      description: List exact issue numbers (or None), required merged PRs, qualification evidence and human decisions. Add native blocked-by relationships after creating the issue. Distinguish parallel coordination from hard prerequisites.
+      description: List hard prerequisites as Markdown issue references (or None), required merged PRs, qualification evidence and human decisions. Distinguish coordination from blockers.
+      placeholder: |
+        - [ ] #123 — required contract merged
+        - [ ] Owner approval or required evidence (if applicable)
     validations:
       required: true
   - type: dropdown
