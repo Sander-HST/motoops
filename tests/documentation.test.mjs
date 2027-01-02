@@ -99,3 +99,34 @@ test("deployment contract identifies B02a and blocks premature deployment", asyn
     assert.ok(adr.includes(requirement), requirement);
   }
 });
+
+test("AI decision preserves bounded asynchronous research and authorization", async () => {
+  const [architecture, hosting] = await Promise.all([
+    readFile(new URL("../docs/architecture.md", import.meta.url), "utf8"),
+    readFile(new URL("../docs/aws-hosting.md", import.meta.url), "utf8"),
+  ]);
+  assert.match(
+    architecture,
+    /^### ADR 008: Asynchronous, optional AI assistant and supplier research$/m,
+  );
+  assert.match(
+    hosting,
+    /\]\(architecture\.md#adr-008-asynchronous-optional-ai-assistant-and-supplier-research\)/,
+  );
+  for (const requirement of [
+    "No live provider calls, spending",
+    "gpt-5.4-mini",
+    "SQS/DLQ",
+    "explicit confirmation",
+    "6,000 input tokens",
+    "1,000 output tokens",
+    "$5/month",
+    "30 days",
+    "web_search tool",
+    "domain filters",
+    "deterministically in application code",
+    "basket optimization remains V2",
+  ]) {
+    assert.ok(architecture.includes(requirement), requirement);
+  }
+});
