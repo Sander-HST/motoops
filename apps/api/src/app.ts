@@ -466,7 +466,10 @@ export class MaintenanceService {
       input,
       async (db, value) =>
         maintenanceTemplateResult(
-          await forPrincipal(db, principal).create("maintenanceTemplates", value),
+          await forPrincipal(db, principal).create(
+            "maintenanceTemplates",
+            value,
+          ),
         ),
     );
   }

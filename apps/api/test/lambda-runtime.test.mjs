@@ -21,6 +21,13 @@ test("Lambda mutation registry rejects unlisted or stale schema mutations", () =
   const registered = Object.keys(GRAPHQL_MUTATION_POLICY);
   assert.doesNotThrow(() => validateGraphQLMutationPolicy(schema(registered)));
   assert.equal(GRAPHQL_MUTATION_POLICY.createMotorcycle, "reconciled");
+  for (const operation of [
+    "createMaintenanceTemplate",
+    "updateMaintenanceTemplate",
+    "deleteMaintenanceTemplate",
+  ]) {
+    assert.equal(GRAPHQL_MUTATION_POLICY[operation], "reconciled");
+  }
   assert.equal(GRAPHQL_MUTATION_POLICY.completeMaintenance, "locally-blocked");
   assert.throws(
     () => validateGraphQLMutationPolicy(schema([...registered, "newMutation"])),

@@ -47,7 +47,9 @@ const schemas = {
       intervalKm: intervalKm.optional().default(null),
       intervalMonths: intervalMonths.optional().default(null),
     })
-    .refine((value) => value.intervalKm != null || value.intervalMonths != null),
+    .refine(
+      (value) => value.intervalKm != null || value.intervalMonths != null,
+    ),
   updateMaintenanceTemplate: z.strictObject({
     id,
     input: z
