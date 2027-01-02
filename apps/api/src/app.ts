@@ -454,52 +454,74 @@ export class MaintenanceService {
     return records.map(maintenanceTemplateResult);
   }
 
-  async createRule(principal: Principal, input: MaintenanceRuleInput) {
-    requireDevelopmentMutation();
-    if (input.intervalKm == null && input.intervalMonths == null) {
-      throw new BadRequestException();
-    }
-    const record = await forPrincipal(this.database.adapter, principal).create(
-      "maintenanceTemplates",
+  createRule(
+    principal: Principal,
+    input: MaintenanceRuleInput,
+    key?: string | null,
+  ) {
+    return new MutationBoundary(this.database.adapter).execute(
+      principal,
+      "createMaintenanceTemplate",
+      key,
       input,
+      async (db, value) =>
+        maintenanceTemplateResult(
+          await forPrincipal(db, principal).create(
+            "maintenanceTemplates",
+            value,
+          ),
+        ),
     );
-    return maintenanceTemplateResult(record);
   }
 
-  async updateRule(
+  updateRule(
     principal: Principal,
     id: string,
     input: UpdateMaintenanceRuleInput,
+    key?: string | null,
   ) {
-    requireDevelopmentMutation();
-    if (Object.values(input).every((value) => value === undefined)) {
-      throw new BadRequestException();
-    }
-    const store = forPrincipal(this.database.adapter, principal);
-    const existing = await store.get("maintenanceTemplates", id);
-    if (!existing) return null;
-    const intervalKm =
-      input.intervalKm === undefined ? existing.interval_km : input.intervalKm;
-    const intervalMonths =
-      input.intervalMonths === undefined
-        ? existing.interval_months
-        : input.intervalMonths;
-    if (
-      (existing.interval_km != null || existing.interval_months != null) &&
-      intervalKm == null &&
-      intervalMonths == null
-    ) {
-      throw new BadRequestException();
-    }
-    const record = await store.update("maintenanceTemplates", id, input);
-    return record ? maintenanceTemplateResult(record) : null;
+    return new MutationBoundary(this.database.adapter).execute(
+      principal,
+      "updateMaintenanceTemplate",
+      key,
+      { id, input },
+      async (db, value) => {
+        const store = forPrincipal(db, principal);
+        const existing = await store.get("maintenanceTemplates", value.id);
+        if (!existing) return null;
+        const intervalKm =
+          value.input.intervalKm === undefined
+            ? existing.interval_km
+            : value.input.intervalKm;
+        const intervalMonths =
+          value.input.intervalMonths === undefined
+            ? existing.interval_months
+            : value.input.intervalMonths;
+        if (
+          (existing.interval_km != null || existing.interval_months != null) &&
+          intervalKm == null &&
+          intervalMonths == null
+        ) {
+          throw new BadRequestException();
+        }
+        const record = await store.update(
+          "maintenanceTemplates",
+          value.id,
+          value.input,
+        );
+        return record ? maintenanceTemplateResult(record) : null;
+      },
+    );
   }
 
-  deleteRule(principal: Principal, id: string) {
-    requireDevelopmentMutation();
-    return forPrincipal(this.database.adapter, principal).delete(
-      "maintenanceTemplates",
-      id,
+  deleteRule(principal: Principal, id: string, key?: string | null) {
+    return new MutationBoundary(this.database.adapter).execute(
+      principal,
+      "deleteMaintenanceTemplate",
+      key,
+      { id },
+      (db, value) =>
+        forPrincipal(db, principal).delete("maintenanceTemplates", value.id),
     );
   }
 
@@ -1155,26 +1177,32 @@ class MaintenanceResolver {
   @Mutation(() => MaintenanceTemplate)
   createMaintenanceTemplate(
     @Args("input") input: MaintenanceRuleInput,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.maintenance.createRule(context.principal!, input);
+    return this.maintenance.createRule(context.principal!, input, key);
   }
 
   @Mutation(() => MaintenanceTemplate, { nullable: true })
   updateMaintenanceTemplate(
     @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
     @Args("input") input: UpdateMaintenanceRuleInput,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.maintenance.updateRule(context.principal!, id, input);
+    return this.maintenance.updateRule(context.principal!, id, input, key);
   }
 
   @Mutation(() => Boolean)
   deleteMaintenanceTemplate(
     @Args("id", { type: () => ID }, new ParseUUIDPipe()) id: string,
+    @Args("idempotencyKey", { type: () => String, nullable: true })
+    key: string | undefined,
     @Context() context: ApiContext,
   ) {
-    return this.maintenance.deleteRule(context.principal!, id);
+    return this.maintenance.deleteRule(context.principal!, id, key);
   }
 
   @Mutation(() => MaintenanceEvent, { nullable: true })
@@ -1291,9 +1319,9 @@ export const GRAPHQL_MUTATION_POLICY = {
   deleteMotorcycle: "reconciled",
   addOdometerReading: "reconciled",
   correctOdometerReading: "reconciled",
-  createMaintenanceTemplate: "locally-blocked",
-  updateMaintenanceTemplate: "locally-blocked",
-  deleteMaintenanceTemplate: "locally-blocked",
+  createMaintenanceTemplate: "reconciled",
+  updateMaintenanceTemplate: "reconciled",
+  deleteMaintenanceTemplate: "reconciled",
   completeMaintenance: "locally-blocked",
 } as const;
 

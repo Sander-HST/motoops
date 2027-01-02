@@ -10,6 +10,8 @@ const id = z.uuid().transform((value) => value.toLowerCase());
 const name = z.string().trim().min(1).max(255);
 const vin = z.string().trim().min(1).max(255).nullable().optional();
 const kilometers = z.number().int().min(0).max(2147483647);
+const intervalKm = z.number().int().min(1).max(2147483647).nullable();
+const intervalMonths = z.number().int().min(1).max(12000).nullable();
 const instant = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value).toISOString());
@@ -39,6 +41,28 @@ const schemas = {
     recordedAt: instant,
     reason: z.string().trim().min(1).max(1000),
   }),
+  createMaintenanceTemplate: z
+    .strictObject({
+      name,
+      intervalKm: intervalKm.optional().default(null),
+      intervalMonths: intervalMonths.optional().default(null),
+    })
+    .refine(
+      (value) => value.intervalKm != null || value.intervalMonths != null,
+    ),
+  updateMaintenanceTemplate: z.strictObject({
+    id,
+    input: z
+      .strictObject({
+        name: name.optional(),
+        intervalKm: intervalKm.optional(),
+        intervalMonths: intervalMonths.optional(),
+      })
+      .refine((value) =>
+        Object.values(value).some((entry) => entry !== undefined),
+      ),
+  }),
+  deleteMaintenanceTemplate: z.strictObject({ id }),
 };
 
 export type MutationOperation = keyof typeof schemas;

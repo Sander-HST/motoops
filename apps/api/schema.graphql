@@ -81,16 +81,20 @@ type Mutation {
     idempotencyKey: String
     input: CorrectOdometerReadingInput!
   ): OdometerReading
-  createMaintenanceTemplate(input: MaintenanceRuleInput!): MaintenanceTemplate!
+  createMaintenanceTemplate(
+    idempotencyKey: String
+    input: MaintenanceRuleInput!
+  ): MaintenanceTemplate!
   createMotorcycle(
     idempotencyKey: String
     input: CreateMotorcycleInput!
   ): Motorcycle!
-  deleteMaintenanceTemplate(id: ID!): Boolean!
+  deleteMaintenanceTemplate(id: ID!, idempotencyKey: String): Boolean!
   deleteMotorcycle(id: ID!, idempotencyKey: String): Boolean!
   restoreMotorcycle(id: ID!, idempotencyKey: String): Motorcycle
   updateMaintenanceTemplate(
     id: ID!
+    idempotencyKey: String
     input: UpdateMaintenanceRuleInput!
   ): MaintenanceTemplate
   updateMotorcycle(

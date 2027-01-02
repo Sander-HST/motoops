@@ -16,7 +16,7 @@ import {
   normalizeTimestamp,
   parseDatabaseConfig,
 } from "../dist/db/adapter.js";
-import { Database } from "../dist/app.js";
+import { Database, MaintenanceService } from "../dist/app.js";
 import { runMigrations } from "../dist/db/migration.js";
 import { encodePaginationCursor, forPrincipal } from "../dist/db/store.js";
 import { MutationBoundary } from "../dist/mutations.js";
@@ -394,6 +394,66 @@ test("mutation boundary maps mocked Data API commit failures as unknown", async 
       .filter((call) => call.type === "ExecuteStatementCommand")
       .every((call) => call.input.transactionId === "synthetic-transaction"),
   );
+  assert.ok(calls.some((call) => call.type === "CommitTransactionCommand"));
+});
+
+test("maintenance service uses one Data API transaction for update checks and ledger", async () => {
+  const ruleId = randomUUID();
+  const { adapter, calls } = fixture((command) => {
+    if (command.constructor.name === "BeginTransactionCommand") {
+      return { transactionId: "rule-transaction" };
+    }
+    if (command.constructor.name !== "ExecuteStatementCommand") return {};
+    const text = command.input.sql;
+    if (/insert into mutation_operations/i.test(text)) {
+      return {
+        columnMetadata: [{ name: "fingerprint", typeName: "text" }],
+        records: [[{ stringValue: "claimed" }]],
+      };
+    }
+    if (/maintenance_templates/i.test(text)) {
+      return {
+        columnMetadata: [
+          { name: "id", typeName: "uuid" },
+          { name: "name", typeName: "text" },
+          { name: "interval_km", typeName: "int4" },
+          { name: "interval_months", typeName: "int4" },
+          { name: "created_at", typeName: "timestamptz" },
+        ],
+        records: [
+          [
+            { stringValue: ruleId },
+            { stringValue: "Rule" },
+            { longValue: 1000 },
+            { longValue: 6 },
+            { stringValue: "2025-01-01 00:00:00+00" },
+          ],
+        ],
+      };
+    }
+    return { columnMetadata: [], records: [] };
+  }, true);
+  const service = new MaintenanceService({ adapter });
+  const result = await service.updateRule(
+    { userId: randomUUID() },
+    ruleId,
+    { intervalMonths: 6 },
+    "rule-key",
+  );
+  assert.equal(result.id, ruleId);
+  const statements = calls.filter(
+    (call) => call.type === "ExecuteStatementCommand",
+  );
+  assert.equal(statements.length, 4);
+  assert.ok(
+    statements.every((call) => call.input.transactionId === "rule-transaction"),
+  );
+  assert.match(
+    statements[1].input.sql,
+    /select \* from "maintenance_templates"/i,
+  );
+  assert.match(statements[2].input.sql, /update "maintenance_templates"/i);
+  assert.match(statements[3].input.sql, /update mutation_operations/i);
   assert.ok(calls.some((call) => call.type === "CommitTransactionCommand"));
 });
 

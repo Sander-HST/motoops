@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { setTimeout } from "node:timers";
 import { fileURLToPath, URL } from "node:url";
 import pg from "pg";
+import { MaintenanceService } from "../dist/app.js";
 import { createConfiguredDatabase } from "../dist/db/adapter.js";
 import { runMigrations } from "../dist/db/migration.js";
 import { forPrincipal } from "../dist/db/store.js";
@@ -27,6 +28,51 @@ test("reconciliation reads retry at most once without retrying writes", async ()
     (error) => error.extensions.code === "RECONCILIATION_UNAVAILABLE",
   );
   assert.equal(reads, 2);
+});
+
+test("maintenance rule mutations require keys outside explicit local mock", async () => {
+  const previous = {
+    NODE_ENV: process.env.NODE_ENV,
+    AUTH_MODE: process.env.AUTH_MODE,
+  };
+  process.env.NODE_ENV = "test";
+  process.env.AUTH_MODE = "mock";
+  const service = new MaintenanceService({
+    adapter: {
+      async execute() {
+        throw new Error("unexpected database operation");
+      },
+      async transaction() {
+        throw new Error("unexpected transaction");
+      },
+    },
+  });
+  const principal = { userId: randomUUID() };
+  try {
+    for (const action of [
+      () => service.createRule(principal, { name: "Rule", intervalKm: 100 }),
+      () => service.updateRule(principal, randomUUID(), { name: "Rule" }),
+      () => service.deleteRule(principal, randomUUID()),
+    ]) {
+      await assert.rejects(
+        action(),
+        (error) => error.extensions.code === "IDEMPOTENCY_KEY_REQUIRED",
+      );
+    }
+    await assert.rejects(
+      service.createRule(principal, { name: "Invalid" }, "key"),
+      (error) => error.extensions.code === "BAD_USER_INPUT",
+    );
+    await assert.rejects(
+      service.updateRule(principal, randomUUID(), { name: null }, "key"),
+      (error) => error.extensions.code === "BAD_USER_INPUT",
+    );
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 test(
@@ -220,6 +266,52 @@ test(
         releaseFirst();
       }
       assert.deepEqual(await inFlight, await duplicate);
+
+      const ruleInput = { name: "Synthetic maintenance", intervalKm: 1000 };
+      const rules = new MaintenanceService({ adapter: configured.adapter });
+      const failingRules = new MaintenanceService({
+        adapter: {
+          execute: configured.adapter.execute,
+          async transaction(callback) {
+            return configured.adapter.transaction(async (tx) => {
+              await callback(tx);
+              throw new Error("synthetic rollback");
+            });
+          },
+        },
+      });
+      await assert.rejects(
+        failingRules.createRule(principal, ruleInput, "rule-rollback"),
+        (error) => error.extensions.code === "MUTATION_OUTCOME_UNKNOWN",
+      );
+      assert.equal(
+        (
+          await boundary.status(
+            principal,
+            "createMaintenanceTemplate",
+            "rule-rollback",
+          )
+        ).state,
+        "NOT_FOUND",
+      );
+      assert.equal(
+        (
+          await pool.query(
+            "select count(*)::int as count from maintenance_templates where owner_id=$1",
+            [userId],
+          )
+        ).rows[0].count,
+        0,
+      );
+      const createdRule = await rules.createRule(
+        principal,
+        ruleInput,
+        "rule-rollback",
+      );
+      assert.deepEqual(
+        await rules.createRule(principal, ruleInput, "rule-rollback"),
+        createdRule,
+      );
 
       const previous = process.env.NODE_ENV;
       process.env.NODE_ENV = "production";

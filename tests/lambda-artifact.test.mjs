@@ -795,7 +795,7 @@ test("release Lambda artifact handles authenticated GraphQL through packaged cod
       );
 
       await t.test(
-        "production validation blocks maintenance mutations before database writes",
+        "maintenance rule mutations require keys and reconcile in the packaged runtime",
         async () => {
           const maintenanceWrites = () =>
             commandLog.filter(
@@ -806,56 +806,121 @@ test("release Lambda artifact handles authenticated GraphQL through packaged cod
                 ),
             ).length;
           const before = maintenanceWrites();
-          const requests = [
-            {
-              query: `mutation($input: MaintenanceRuleInput!) {
-                createMaintenanceTemplate(input: $input) { id }
-              }`,
-              variables: {
-                input: { name: "Protected service", intervalKm: 1000 },
-              },
-            },
-            {
-              query: `mutation($id: ID!, $input: UpdateMaintenanceRuleInput!) {
-                updateMaintenanceTemplate(id: $id, input: $input) { id }
-              }`,
-              variables: {
-                id: bikeAId,
-                input: { name: "Protected update" },
-              },
-            },
-            {
-              query:
-                "mutation($id: ID!) { deleteMaintenanceTemplate(id: $id) }",
-              variables: { id: bikeAId },
-            },
-            {
-              query: `mutation($input: CompleteMaintenanceInput!) {
-                completeMaintenance(input: $input) { id }
-              }`,
-              variables: {
-                input: {
-                  motorcycleId: bikeAId,
-                  description: "Protected completion",
-                  performedAt: "2025-01-01T00:00:00Z",
+          const create = `mutation($key: String, $input: MaintenanceRuleInput!) {
+            createMaintenanceTemplate(idempotencyKey: $key, input: $input) { id name intervalKm }
+          }`;
+          const input = { name: "Protected service", intervalKm: 1000 };
+          const request = async (body, authorization = authorizationA) =>
+            responseJson(
+              await invoke(
+                artifactHandler,
+                apiEvent("/graphql", "POST", body, authorization),
+              ),
+            );
+          const missing = await request({
+            query: create,
+            variables: { input },
+          });
+          assert.equal(
+            missing.errors[0].extensions.code,
+            "IDEMPOTENCY_KEY_REQUIRED",
+          );
+          assert.equal(maintenanceWrites(), before);
+          const variables = { key: "artifact-rule", input };
+          const created = await request({ query: create, variables });
+          const id = created.data.createMaintenanceTemplate.id;
+          assert.deepEqual(
+            (await request({ query: create, variables })).data,
+            created.data,
+          );
+          assert.equal(
+            (
+              await request({
+                query: create,
+                variables: {
+                  ...variables,
+                  input: { ...input, intervalKm: 2000 },
+                },
+              })
+            ).errors[0].extensions.code,
+            "IDEMPOTENCY_CONFLICT",
+          );
+          const update = `mutation($id: ID!, $key: String!, $input: UpdateMaintenanceRuleInput!) {
+            updateMaintenanceTemplate(id: $id, idempotencyKey: $key, input: $input) { id intervalKm }
+          }`;
+          const updateVariables = {
+            id,
+            key: "artifact-update",
+            input: { intervalKm: 1500 },
+          };
+          assert.equal(
+            (
+              await request(
+                { query: update, variables: updateVariables },
+                authorizationB,
+              )
+            ).data.updateMaintenanceTemplate,
+            null,
+          );
+          const updated = await request({
+            query: update,
+            variables: updateVariables,
+          });
+          assert.equal(updated.data.updateMaintenanceTemplate.intervalKm, 1500);
+          assert.deepEqual(
+            (await request({ query: update, variables: updateVariables })).data,
+            updated.data,
+          );
+          const remove = `mutation($id: ID!, $key: String!) {
+            deleteMaintenanceTemplate(id: $id, idempotencyKey: $key)
+          }`;
+          const removeVariables = { id, key: "artifact-delete" };
+          assert.equal(
+            (
+              await request(
+                { query: remove, variables: removeVariables },
+                authorizationB,
+              )
+            ).data.deleteMaintenanceTemplate,
+            false,
+          );
+          assert.equal(
+            (await request({ query: remove, variables: removeVariables })).data
+              .deleteMaintenanceTemplate,
+            true,
+          );
+          assert.equal(
+            (await request({ query: remove, variables: removeVariables })).data
+              .deleteMaintenanceTemplate,
+            true,
+          );
+          const writesAfterRules = maintenanceWrites();
+          const blocked = await invoke(
+            artifactHandler,
+            apiEvent(
+              "/graphql",
+              "POST",
+              {
+                query: `mutation($input: CompleteMaintenanceInput!) {
+              completeMaintenance(input: $input) { id }
+            }`,
+                variables: {
+                  input: {
+                    motorcycleId: bikeAId,
+                    description: "Protected completion",
+                    performedAt: "2025-01-01T00:00:00Z",
+                  },
                 },
               },
-            },
-          ];
-          for (const body of requests) {
-            const response = await invoke(
-              artifactHandler,
-              apiEvent("/graphql", "POST", body, authorizationA),
-            );
-            assert.equal(response.statusCode, 400);
-            assert.ok(
-              responseJson(response).errors.some(
-                (error) => error.extensions.code === "BAD_USER_INPUT",
-              ),
-              JSON.stringify(response),
-            );
-          }
-          assert.equal(maintenanceWrites(), before);
+              authorizationA,
+            ),
+          );
+          assert.equal(blocked.statusCode, 400);
+          assert.equal(
+            responseJson(blocked).errors[0].extensions.code,
+            "BAD_USER_INPUT",
+          );
+          assert.equal(maintenanceWrites(), writesAfterRules);
         },
       );
 

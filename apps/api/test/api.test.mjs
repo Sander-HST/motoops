@@ -81,6 +81,18 @@ test("public health and fail-closed GraphQL", async () => {
       schema,
       /completeMaintenance\(input: CompleteMaintenanceInput!\)/,
     );
+    assert.match(
+      schema,
+      /createMaintenanceTemplate\(idempotencyKey: String, input: MaintenanceRuleInput!\)/,
+    );
+    assert.match(
+      schema,
+      /updateMaintenanceTemplate\(id: ID!, idempotencyKey: String, input: UpdateMaintenanceRuleInput!\)/,
+    );
+    assert.match(
+      schema,
+      /deleteMaintenanceTemplate\(id: ID!, idempotencyKey: String\)/,
+    );
     assert.deepEqual(await (await fetch(`${url}/health`)).json(), {
       status: "ok",
     });
@@ -590,6 +602,141 @@ test(
         completion.data.completeMaintenance.performedAt,
         "2025-01-01T05:30:00.000Z",
       );
+      await test("maintenance rule mutations reconcile with isolated history", async () => {
+        const create = `mutation($key: String!, $input: MaintenanceRuleInput!) {
+          createMaintenanceTemplate(idempotencyKey: $key, input: $input) { id name intervalKm intervalMonths }
+        }`;
+        const createVariables = {
+          key: "rule-create",
+          input: { name: "  Chain service  ", intervalKm: 1000 },
+        };
+        const [first, concurrent] = await Promise.all([
+          graphql(url, create, a, createVariables),
+          graphql(url, create, a, createVariables),
+        ]);
+        assert.deepEqual(first.data, concurrent.data);
+        const newId = first.data.createMaintenanceTemplate.id;
+        const replay = await graphql(url, create, a, {
+          ...createVariables,
+          input: {
+            name: "Chain service",
+            intervalKm: 1000,
+            intervalMonths: null,
+          },
+        });
+        assert.deepEqual(replay.data, first.data);
+        const conflict = await graphql(url, create, a, {
+          ...createVariables,
+          input: { name: "Different", intervalKm: 1000 },
+        });
+        assert.equal(
+          conflict.errors[0].extensions.code,
+          "IDEMPOTENCY_CONFLICT",
+        );
+        const status = `query($operation: String!, $key: String!) {
+          mutationStatus(operation: $operation, key: $key) { state result }
+        }`;
+        const statusVariables = {
+          operation: "createMaintenanceTemplate",
+          key: "rule-create",
+        };
+        const ownStatus = (await graphql(url, status, a, statusVariables)).data
+          .mutationStatus;
+        assert.equal(ownStatus.state, "COMMITTED");
+        assert.equal(JSON.parse(ownStatus.result).id, newId);
+        assert.equal(
+          (await graphql(url, status, b, statusVariables)).data.mutationStatus
+            .state,
+          "NOT_FOUND",
+        );
+        const other = await graphql(url, create, b, createVariables);
+        assert.notEqual(other.data.createMaintenanceTemplate.id, newId);
+
+        const update = `mutation($id: ID!, $key: String!, $input: UpdateMaintenanceRuleInput!) {
+          updateMaintenanceTemplate(id: $id, idempotencyKey: $key, input: $input) { id name intervalKm intervalMonths }
+        }`;
+        const updateVariables = {
+          id: newId,
+          key: "rule-update",
+          input: { intervalMonths: 6 },
+        };
+        const updated = await graphql(url, update, a, updateVariables);
+        assert.equal(updated.data.updateMaintenanceTemplate.intervalMonths, 6);
+        assert.deepEqual(
+          (await graphql(url, update, a, updateVariables)).data,
+          updated.data,
+        );
+        assert.equal(
+          (
+            await graphql(url, update, a, {
+              ...updateVariables,
+              input: { intervalMonths: 7 },
+            })
+          ).errors[0].extensions.code,
+          "IDEMPOTENCY_CONFLICT",
+        );
+        assert.equal(
+          (
+            await graphql(url, update, b, {
+              ...updateVariables,
+              key: "foreign-update",
+            })
+          ).data.updateMaintenanceTemplate,
+          null,
+        );
+        const rejected = await graphql(url, update, a, {
+          id: newId,
+          key: "invalid-intervals",
+          input: { intervalKm: null, intervalMonths: null },
+        });
+        assert.equal(
+          rejected.errors[0].extensions.code,
+          "MUTATION_OUTCOME_UNKNOWN",
+        );
+        assert.equal(
+          (
+            await graphql(url, status, a, {
+              operation: "updateMaintenanceTemplate",
+              key: "invalid-intervals",
+            })
+          ).data.mutationStatus.state,
+          "NOT_FOUND",
+        );
+
+        const remove = `mutation($id: ID!, $key: String!) {
+          deleteMaintenanceTemplate(id: $id, idempotencyKey: $key)
+        }`;
+        const removeVariables = { id: newId, key: "rule-delete" };
+        assert.equal(
+          (
+            await graphql(url, remove, b, {
+              ...removeVariables,
+              key: "foreign-delete",
+            })
+          ).data.deleteMaintenanceTemplate,
+          false,
+        );
+        assert.equal(
+          (await graphql(url, remove, a, { id: ruleId, key: "linked-delete" }))
+            .data.deleteMaintenanceTemplate,
+          false,
+        );
+        assert.equal(
+          (await graphql(url, remove, a, removeVariables)).data
+            .deleteMaintenanceTemplate,
+          true,
+        );
+        assert.equal(
+          (await graphql(url, remove, a, removeVariables)).data
+            .deleteMaintenanceTemplate,
+          true,
+        );
+        assert.equal(
+          (await graphql(url, remove, a, { ...removeVariables, id: ruleId }))
+            .errors[0].extensions.code,
+          "IDEMPOTENCY_CONFLICT",
+        );
+      });
       const missingOffset = await graphql(url, complete, a, {
         input: {
           motorcycleId: id,
